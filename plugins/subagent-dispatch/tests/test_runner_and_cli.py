@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -22,6 +23,52 @@ def config(tmp_path: Path) -> Path:
     path = tmp_path / "config.toml"
     path.write_text('[ugw]\nbase_url="https://ugw.example.invalid"\napi_key="test-key-value"\n[models.fake]\nharness="grok"\ncarrier_model="fake-model"\ntimeout_sec=5\n', encoding="utf-8")
     return path
+
+
+def write_fake_carrier(bindir: Path, name: str, script: Path) -> Path:
+    """Create a cross-platform executable wrapper around a fake Python carrier script."""
+    if os.name == "nt":
+        binary = bindir / f"{name}.bat"
+        binary.write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    else:
+        binary = bindir / name
+        binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{script.as_posix()}" "$@"\n', encoding="utf-8")
+        binary.chmod(0o755)
+    return binary
+
+
+def isolated_env(
+    tmp_path: Path,
+    bindir: Path,
+    config_path: Path,
+    *,
+    include_git: bool = False,
+    extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build a minimal isolated environment that never inherits host carrier binaries or secrets."""
+    keep_keys = (
+        ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP")
+        if os.name == "nt"
+        else ("HOME", "TMPDIR", "LANG", "LC_ALL")
+    )
+    env = {k: v for k in keep_keys if (v := os.environ.get(k))}
+    home_dir = tmp_path / "home"
+    home_dir.mkdir(exist_ok=True)
+    env["HOME"] = str(home_dir)
+    if os.name == "nt":
+        env["USERPROFILE"] = str(home_dir)
+    path_entries = [str(bindir), str(Path(sys.executable).parent)]
+    if include_git:
+        git_bin = shutil.which("git")
+        if git_bin:
+            path_entries.append(str(Path(git_bin).parent))
+    env["PATH"] = os.pathsep.join(dict.fromkeys(path_entries))
+    env["SUBAGENT_DISPATCH_CONFIG"] = str(config_path)
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    env["PYTHONUTF8"] = "1"
+    if extra:
+        env.update(extra)
+    return env
 
 
 def fake_binary(tmp_path: Path) -> Path:
@@ -50,20 +97,12 @@ def fake_binary(tmp_path: Path) -> Path:
         "emit({'type':'result','subtype':'success','is_error':mode == 'err','result':'FINAL Bearer test-key-value','duration_ms':12})\n",
         encoding="utf-8",
     )
-    binary = bindir / "grok.bat"
-    binary.write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    write_fake_carrier(bindir, "grok", script)
     return bindir
 
 
 def environment(tmp_path: Path, bindir: Path):
-    return {
-        **os.environ,
-        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
-        "SUBAGENT_DISPATCH_CONFIG": str(config(tmp_path)),
-        "XDG_STATE_HOME": str(tmp_path / "state"),
-        "FAKE_MODE": "ok",
-        "PYTHONUTF8": "1",
-    }
+    return isolated_env(tmp_path, bindir, config(tmp_path), extra={"FAKE_MODE": "ok"})
 
 
 def invoke(tmp_path: Path, *extra: str, env=None, no_skill=True):
@@ -340,13 +379,7 @@ def test_step_b2_preserves_dirty_worktree_and_reports_done_err_on_nonzero_exit(t
         "sys.exit(1)\n",
         encoding="utf-8",
     )
-    if os.name == "nt":
-        binary = bindir / "step.bat"
-        binary.write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
-    else:
-        binary = bindir / "step"
-        binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{script.as_posix()}" "$@"\n', encoding="utf-8")
-        binary.chmod(0o755)
+    write_fake_carrier(bindir, "step", script)
 
     cfg = tmp_path / "step-config.toml"
     cfg.write_text(
@@ -355,13 +388,7 @@ def test_step_b2_preserves_dirty_worktree_and_reports_done_err_on_nonzero_exit(t
         'tags = ["coding"]\ntimeout_sec = 30\n',
         encoding="utf-8",
     )
-    env = {
-        **os.environ,
-        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
-        "SUBAGENT_DISPATCH_CONFIG": str(cfg),
-        "XDG_STATE_HOME": str(tmp_path / "state"),
-        "PYTHONUTF8": "1",
-    }
+    env = isolated_env(tmp_path, bindir, cfg, include_git=True)
     out = tmp_path / "out"
     result = subprocess.run(
         [

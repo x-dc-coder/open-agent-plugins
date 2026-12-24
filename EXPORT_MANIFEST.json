@@ -469,8 +469,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_runner_and_cli.py",
-      "sha256": "24a5e6e029fb0ad7775e2be2586911a83038906d0e598e0ff6dd79c43b63f57d",
-      "size": 17437
+      "sha256": "3060c7c1ad5d061ceb687fe6ea767fd31559aad03bfa24a2b8e710d919e8c5a3",
+      "size": 18380
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_skills_and_extract.py",
