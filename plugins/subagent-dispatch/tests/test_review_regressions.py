@@ -188,13 +188,29 @@ def test_08_reused_slug_truncates_old_logs(tmp_path, monkeypatch):
     bindir.mkdir()
     script = tmp_path / "fake.py"
     script.write_text("import json\nprint(json.dumps({'type':'result','subtype':'success','result':'NEW'}), flush=True)\n", encoding="utf-8")
-    (bindir / "grok.cmd").write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    if os.name == "nt":
+        (bindir / "grok.bat").write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    else:
+        binary = bindir / "grok"
+        binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{script.as_posix()}" "$@"\n', encoding="utf-8")
+        binary.chmod(0o755)
     out = tmp_path / "out"
     out.mkdir()
     for suffix in ("jsonl", "jsonl.stderr.log", "debug.log"):
         (out / f"task.{suffix}").write_text("OLD_RESIDUE\n", encoding="utf-8")
-    env = {**os.environ, "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
-           "SUBAGENT_DISPATCH_CONFIG": str(write_config(tmp_path)), "XDG_STATE_HOME": str(tmp_path / "state")}
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    keep_keys = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP") if os.name == "nt" else ("TMPDIR", "LANG", "LC_ALL")
+    env = {k: v for k in keep_keys if (v := os.environ.get(k))}
+    env.update({
+        "HOME": str(home_dir),
+        "PATH": os.pathsep.join([str(bindir), str(Path(sys.executable).parent)]),
+        "SUBAGENT_DISPATCH_CONFIG": str(write_config(tmp_path)),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "PYTHONUTF8": "1",
+    })
+    if os.name == "nt":
+        env["USERPROFILE"] = str(home_dir)
     result = subprocess.run([sys.executable, "-S", str(CLI), "run", "--model", "fake", "--mode", "A1", "--slug", "task",
                              "--dir", str(out), "--no-skill", "--prompt-text", "hello", "--json"],
                             env=env, capture_output=True, text=True, encoding="utf-8", timeout=15)

@@ -449,8 +449,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_guard_stdlib.py",
-      "sha256": "1e55e4d18c68d849e960c9d12303d7c5c691c07789a829058652df8ce98ed0af",
-      "size": 9533
+      "sha256": "a4f12c8a1befd61cb2480535fe10370a9ab40ff0adbda20ce55cb9426688fb53",
+      "size": 9595
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_handoff_schemas.py",
@@ -464,8 +464,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_review_regressions.py",
-      "sha256": "d5f582affa063d64d260a837e774fc6b1aa333f0e4393b5313867cf4f202e978",
-      "size": 14126
+      "sha256": "887fef4e9ef1b207db2730ef3c1f9414810b6648cc5a486a0b1ea29d572ea2e3",
+      "size": 14737
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_runner_and_cli.py",
