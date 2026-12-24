@@ -1,0 +1,35 @@
+# Copy to the path selected by SUBAGENT_DISPATCH_CONFIG or the user config directory.
+# Never commit real credentials. Use api_key_file or inject the key outside the repository.
+[ugw]
+base_url = "https://ugw.example.invalid"
+api_key = "${UGW_API_KEY}"
+# api_key_file = "${UGW_API_KEY_FILE}"
+timeout_sec = 10
+
+[models.cloud-coding]
+harness = "grok"
+carrier_model = "coding-model"
+source = "ugw"
+tags = ["coding", "review"]
+default_effort = "high"
+timeout_sec = 1800
+efforts = { medium = ["coding"], high = ["review", "arch"] }
+notes = "UGW-backed coding carrier."
+
+[models.cloud-reasoning]
+harness = "claude"
+carrier_model = "reasoning-model"
+tags = ["arch", "review"]
+
+[models.local-step]
+harness = "step"
+carrier_model = "step/example-model"
+source = "direct"
+tags = ["coding", "offline"]
+default_effort = "medium"
+auth_check = ["step", "auth", "check", "--json"]
+
+# Optional non-secret per-harness environment overrides (e.g. proxy for OIDC refresh).
+# [harnesses.grok.env]
+# HTTPS_PROXY = "http://proxy.example.invalid:7890"
+# NO_PROXY = "localhost,.example.invalid"

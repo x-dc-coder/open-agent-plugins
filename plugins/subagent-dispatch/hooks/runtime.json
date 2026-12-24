@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "timeout_ms": 1500,
+  "cli": {
+    "module": "lib.cli",
+    "subcommand": "guard",
+    "timeout_ms": 1500,
+    "env": [
+      "SUBAGENT_DISPATCH_WATCH_DIR"
+    ]
+  },
+  "events": [
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop"
+  ]
+}

@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from lib.monitor import process_alive, snapshot, status_one, wait_for_tasks
+
+
+def _iso_ago(now: float, seconds: int) -> str:
+    return datetime.fromtimestamp(now - seconds, timezone.utc).isoformat()
+
+
+def write_status(root: Path, name: str, **values) -> Path:
+    path = root / f"{name}.jsonl.status.json"
+    data = {"schema_version": 2, "exited": False, "has_result": False, "last_progress_at": "2000-01-01T00:00:00Z", **values}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    (root / f"{name}.jsonl").write_text('{"type":"system"}\n', encoding="utf-8")
+    return path
+
+
+def test_debug_only_activity_prevents_false_stall(tmp_path: Path) -> None:
+    write_status(tmp_path, "slow")
+    now = 2_000_000_000.0
+    debug = tmp_path / "slow.debug.log"
+    debug.write_text("thinking\n", encoding="utf-8")
+    os.utime(debug, (now - 5, now - 5))
+    os.utime(tmp_path / "slow.jsonl", (now - 500, now - 500))
+    row = status_one(tmp_path, "slow", 180, now)
+    assert row["state"] == "RUNNING"
+    assert row["idle_seconds"] == 5
+    os.utime(debug, (now - 181, now - 181))
+    assert status_one(tmp_path, "slow", 180, now)["state"] == "STALLED"
+
+
+@pytest.mark.parametrize("status,expected", [
+    ({"has_result": True, "exited": True}, "DONE_OK"),
+    ({"has_result": True, "exited": True, "is_error": True}, "DONE_ERR"),
+    ({"max_turns_reached": True}, "MAX_TURNS_REACHED"),
+    ({"prompt_ack_timeout": True}, "PROMPT_ACK_TIMEOUT"),
+    ({"exited": True}, "ABORTED_NO_RESULT"),
+])
+def test_terminal_state_semantics(tmp_path: Path, status: dict, expected: str) -> None:
+    write_status(tmp_path, "task", **status)
+    assert status_one(tmp_path, "task")["state"] == expected
+
+
+def test_missing_and_dead_pid(tmp_path: Path, monkeypatch) -> None:
+    assert status_one(tmp_path, "none")["state"] == "MISSING"
+    dead_pid = 424242
+    monkeypatch.setattr("lib.monitor.process_alive", lambda pid: False if pid == dead_pid else None)
+    write_status(tmp_path, "dead", pid=dead_pid)
+    assert status_one(tmp_path, "dead")["state"] == "ABORTED_NO_RESULT"
+    assert process_alive(os.getpid()) is True
+    assert process_alive("bad") is None
+
+
+def test_wait_all_terminal(tmp_path: Path) -> None:
+    write_status(tmp_path, "ok", has_result=True, exited=True)
+    write_status(tmp_path, "err", has_result=True, exited=True, is_error=True)
+    payload, code = wait_for_tasks(tmp_path, "ok,err", max_wait_seconds=0, tail_lines=1)
+    assert code == 0 and payload["exit_reason"] == "ALL_TERMINAL"
+
+
+def test_wait_partial_anomaly(tmp_path: Path) -> None:
+    write_status(tmp_path, "ok", has_result=True, exited=True)
+    write_status(tmp_path, "err", has_result=True, exited=True, is_error=True)
+    write_status(tmp_path, "active")
+    payload, code = wait_for_tasks(tmp_path, "ok,err,active", max_wait_seconds=0)
+    assert code == 3 and payload["exit_reason"] == "PARTIAL_ANOMALY"
+    assert payload["remaining_active"] == ["active"]
+
+
+def test_wait_timeout_and_bounded_tail(tmp_path: Path) -> None:
+    write_status(tmp_path, "active")
+    (tmp_path / "active.debug.log").write_text(("Bearer secret-token\n" * 1000), encoding="utf-8")
+    payload, code = wait_for_tasks(tmp_path, "active", max_wait_seconds=0, tail_lines=2)
+    assert code == 4 and payload["exit_reason"] == "TIMEOUT"
+    assert payload["remaining_active"] == ["active"]
+    assert len(payload["log_tails"]["active"]) == 2
+    assert "secret-token" not in json.dumps(payload)
+
+
+def test_snapshot_names_validation(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        snapshot(tmp_path, "../escape")
+    with pytest.raises(ValueError):
+        snapshot(tmp_path, "")
+
+
+def test_prompt_echo_in_debug_log_not_terminal(tmp_path: Path) -> None:
+    write_status(tmp_path, "echo")
+    debug = tmp_path / "echo.debug.log"
+    debug.write_text(
+        '2026-12-19T08:49:25Z DEBUG xai_acp_lib::gateway: sending "session/prompt" request: '
+        '{"prompt":[{"type":"text","text":"handle MAX_TURNS_REACHED and prompt_ack_timeout"}]}\n',
+        encoding="utf-8",
+    )
+    assert status_one(tmp_path, "echo")["state"] == "RUNNING"
+    debug.write_text("2026-12-19T08:50:00Z INFO cancellationCategory=max_turns_reached\n", encoding="utf-8")
+    assert status_one(tmp_path, "echo")["state"] == "MAX_TURNS_REACHED"
+
+
+def test_new_sidecar_thinking_heartbeat_does_not_reset_progress_idle(tmp_path: Path) -> None:
+    now = float(int(time.time()))
+    write_status(
+        tmp_path,
+        "thinking",
+        last_progress_at=_iso_ago(now, 100),
+        last_heartbeat_at=_iso_ago(now, 1),
+        thinking={"since_at": _iso_ago(now, 300), "current_seconds": 300, "current_chunks": 3},
+    )
+    os.utime(tmp_path / "thinking.jsonl", (now - 500, now - 500))
+    row = status_one(tmp_path, "thinking", 180, now, thinking_stall_seconds=600)
+    assert row["state"] == "RUNNING"
+    assert row["idle_seconds"] == 100
+    assert row["heartbeat_idle_seconds"] == 1
+
+
+@pytest.mark.parametrize(
+    "since_seconds,current_chunks,threshold_seconds,threshold_chunks",
+    [
+        (700, 2, 600, 100000),
+        (1, 5, 600, 5),
+    ],
+)
+def test_thinking_limits_report_runaway(
+    tmp_path: Path, since_seconds: int, current_chunks: int, threshold_seconds: int, threshold_chunks: int
+) -> None:
+    now = time.time()
+    write_status(
+        tmp_path,
+        "runaway",
+        last_progress_at=_iso_ago(now, 700),
+        last_heartbeat_at=_iso_ago(now, 1),
+        thinking={
+            "since_at": _iso_ago(now, since_seconds),
+            "current_seconds": since_seconds,
+            "current_chunks": current_chunks,
+        },
+    )
+    os.utime(tmp_path / "runaway.jsonl", (now - 5, now - 5))
+    row = status_one(
+        tmp_path,
+        "runaway",
+        180,
+        now,
+        thinking_stall_seconds=threshold_seconds,
+        thinking_stall_chunks=threshold_chunks,
+    )
+    assert row["state"] == "THINKING_RUNAWAY"
+    assert row["terminal"] is False
+    assert row["anomaly"] is True
+    assert "THINKING_RUNAWAY" in row["alerts"]
+
+
+def test_stopped_heartbeat_reports_stalled_not_runaway(tmp_path: Path) -> None:
+    now = time.time()
+    write_status(
+        tmp_path,
+        "stopped",
+        last_progress_at=_iso_ago(now, 1),
+        last_heartbeat_at=_iso_ago(now, 200),
+        thinking={"since_at": _iso_ago(now, 700), "current_seconds": 700, "current_chunks": 10},
+    )
+    os.utime(tmp_path / "stopped.jsonl", (now - 500, now - 500))
+    row = status_one(tmp_path, "stopped", 180, now, thinking_stall_seconds=600)
+    assert row["state"] == "STALLED"
+    assert "THINKING_RUNAWAY" not in row["alerts"]
+
+
+def test_exited_task_never_reports_runaway(tmp_path: Path) -> None:
+    now = time.time()
+    write_status(
+        tmp_path,
+        "exited",
+        exited=True,
+        last_progress_at=_iso_ago(now, 700),
+        last_heartbeat_at=_iso_ago(now, 1),
+        thinking={"since_at": _iso_ago(now, 700), "current_seconds": 700, "current_chunks": 10},
+    )
+    row = status_one(tmp_path, "exited", 180, now, thinking_stall_seconds=600)
+    assert row["state"] == "ABORTED_NO_RESULT"
+    assert "THINKING_RUNAWAY" not in row["alerts"]
+
+
+def test_log_bloat_alert(tmp_path: Path) -> None:
+    write_status(tmp_path, "bloated", log_bytes={"jsonl": 20, "stderr": 5})
+    row = status_one(tmp_path, "bloated", log_bytes_limit=10)
+    assert "LOG_BLOAT" in row["alerts"]
+    assert row["anomaly"] is True
+
+
+def test_wait_returns_partial_anomaly_for_runaway(tmp_path: Path) -> None:
+    now = time.time()
+    write_status(
+        tmp_path,
+        "runaway",
+        last_progress_at=_iso_ago(now, 10),
+        last_heartbeat_at=_iso_ago(now, 1),
+        thinking={"since_at": _iso_ago(now, 10), "current_seconds": 10, "current_chunks": 2},
+    )
+    payload, code = wait_for_tasks(
+        tmp_path,
+        "runaway",
+        max_wait_seconds=0,
+        thinking_stall_seconds=1,
+    )
+    assert code == 3
+    assert payload["exit_reason"] == "PARTIAL_ANOMALY"
+    assert payload["anomalies"] == ["runaway"]

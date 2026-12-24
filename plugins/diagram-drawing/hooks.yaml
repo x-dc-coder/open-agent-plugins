@@ -1,0 +1,26 @@
+schema_version: 1
+plugin: diagram-drawing
+core_api: "1"
+timeout_ms: 1500
+cli:
+  module: lib.cli
+  subcommand: guard
+  timeout_ms: 1500
+  env: []
+events:
+  universal: [SessionStart, PreToolUse, PostToolUse, Stop]
+  native: []
+hooks:
+  SessionStart:
+    enabled: true
+  PreToolUse:
+    enabled: true
+    matcher: "write_file|edit_file|run_command"
+  PostToolUse:
+    enabled: true
+    matcher: "write_file|edit_file|run_command"
+  Stop:
+    enabled: true
+native_extensions:
+  authorized: false
+  grants: []

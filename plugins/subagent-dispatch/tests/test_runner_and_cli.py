@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from lib import doctor as doctor_module
+from lib.config import load_config
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "lib" / "cli.py"
+
+
+def config(tmp_path: Path) -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text('[ugw]\nbase_url="https://ugw.example.invalid"\napi_key="test-key-value"\n[models.fake]\nharness="grok"\ncarrier_model="fake-model"\ntimeout_sec=5\n', encoding="utf-8")
+    return path
+
+
+def fake_binary(tmp_path: Path) -> Path:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    script = tmp_path / "fake.py"
+    script.write_text(
+        "import json, os, sys, time\n"
+        "mode = os.environ.get('FAKE_MODE', 'ok')\n"
+        "def emit(value): print(json.dumps(value), flush=True)\n"
+        "emit({'type':'system','subtype':'init','session_id':'fake-session','model':'fake-model'})\n"
+        "if mode == 'abort': sys.exit(1)\n"
+        "if mode == 'timeout': time.sleep(30)\n"
+        "if mode == 'think':\n"
+        "    for index in range(3):\n"
+        "        emit({'type':'AgentThoughtChunk','chunk_type':'thinking','index':index})\n"
+        "        time.sleep(0.02)\n"
+        "if mode == 'think-forever':\n"
+        "    index = 0\n"
+        "    while True:\n"
+        "        emit({'type':'AgentThoughtChunk','chunk_type':'thinking','index':index})\n"
+        "        index += 1\n"
+        "        time.sleep(0.05)\n"
+        "emit({'type':'assistant','message':{'role':'assistant','content':[{'type':'text','text':'working Bearer test-key-value'}]}})\n"
+        "if mode == 'slow': time.sleep(1)\n"
+        "emit({'type':'result','subtype':'success','is_error':mode == 'err','result':'FINAL Bearer test-key-value','duration_ms':12})\n",
+        encoding="utf-8",
+    )
+    binary = bindir / "grok.bat"
+    binary.write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    return bindir
+
+
+def environment(tmp_path: Path, bindir: Path):
+    return {
+        **os.environ,
+        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+        "SUBAGENT_DISPATCH_CONFIG": str(config(tmp_path)),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "FAKE_MODE": "ok",
+        "PYTHONUTF8": "1",
+    }
+
+
+def invoke(tmp_path: Path, *extra: str, env=None, no_skill=True):
+    policy = ["--no-skill"] if no_skill else []
+    return subprocess.run(
+        [sys.executable, "-S", str(CLI), "run", "--model", "fake", "--mode", "A1", "--slug", "task", *policy, "--prompt-text", "hello", "--json", *extra],
+        cwd=tmp_path, env=env or environment(tmp_path, fake_binary(tmp_path)), capture_output=True, text=True, encoding="utf-8", timeout=20,
+    )
+
+
+def test_run_requires_explicit_skill_policy_and_writes_error_sidecar(tmp_path):
+    result = invoke(tmp_path, "--dir", str(tmp_path / "out"), no_skill=False)
+    assert result.returncode == 2
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["exited"] and status["is_error"] and status["aborted_without_result"]
+    result = subprocess.run([sys.executable, "-S", str(CLI), "run", "--model", "fake", "--mode", "A1", "--slug", "x", "--dir", str(tmp_path), "--skill", "x", "--no-skill", "--prompt-text", "hi"], capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert result.returncode == 2
+
+
+def test_dry_run_and_default_output_and_done_ok(tmp_path):
+    bindir = fake_binary(tmp_path)
+    env = environment(tmp_path, bindir)
+    dry = invoke(tmp_path, "--dir", str(tmp_path / "dry"), "--dry-run", env=env)
+    assert dry.returncode == 0, dry.stdout + dry.stderr
+    payload = json.loads(dry.stdout)
+    assert payload["status"] == "ok" and payload["data"]["spec"]["carrier"] == "grok"
+    assert not (tmp_path / "dry").exists()
+    result = invoke(tmp_path, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = json.loads(result.stdout)["data"]["run"]
+    assert data["state"] == "DONE_OK" and data["model_id"] == "fake"
+    status_path = Path(data["status_path"])
+    assert status_path.parent.parent.name == "subagent-dispatch"
+    status = json.loads(status_path.read_text(encoding="utf-8"))
+    assert status["exited"] and status["num_turns"] == 1
+    assert status["assistant_turn_count"] == 1
+    assert "test-key-value" not in status_path.read_text(encoding="utf-8")
+    history = tmp_path / "state" / "agent-plugins" / "subagent-dispatch" / "history.jsonl"
+    assert len(history.read_text(encoding="utf-8").splitlines()) == 1
+    assert "test-key-value" not in history.read_text(encoding="utf-8")
+    stderr_path = status_path.parent / "task.jsonl.stderr.log"
+    if stderr_path.exists():
+        assert "test-key-value" not in stderr_path.read_text(encoding="utf-8")
+
+
+def test_run_emits_throttled_stderr_progress_and_respects_quiet(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    loud = invoke(tmp_path, "--dir", str(tmp_path / "loud"), env=env)
+    assert loud.returncode == 0, loud.stdout + loud.stderr
+    assert json.loads(loud.stdout)["data"]["run"]["state"] == "DONE_OK"
+    assert "[subagent-dispatch] task STARTING" in loud.stderr
+    assert "[subagent-dispatch] task RUNNING" in loud.stderr
+    assert "[subagent-dispatch] task DONE_OK" in loud.stderr
+    assert "test-key-value" not in loud.stderr
+    quiet = invoke(tmp_path, "--dir", str(tmp_path / "quiet"), "--quiet", env=env)
+    assert quiet.returncode == 0, quiet.stdout + quiet.stderr
+    assert json.loads(quiet.stdout)["data"]["run"]["state"] == "DONE_OK"
+    assert "[subagent-dispatch]" not in quiet.stderr
+
+
+@pytest.mark.parametrize("mode,expected_state", [("err", "DONE_ERR"), ("abort", "ABORTED_NO_RESULT")])
+def test_run_terminal_failures_exit_three(tmp_path, mode, expected_state):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = mode
+    result = invoke(tmp_path, "--dir", str(tmp_path / "out"), env=env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    envelope = json.loads(result.stdout)
+    status = envelope["error"]["details"]["status"]
+    assert status["derived_state"] == expected_state
+
+
+def test_timeout_kills_process_tree_and_writes_state(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "timeout"
+    started = time.monotonic()
+    result = invoke(tmp_path, "--dir", str(tmp_path / "out"), "--timeout-seconds", "1", env=env)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert time.monotonic() - started < 15
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["timed_out"] and status["aborted_without_result"] and status["derived_state"] == "ABORTED_NO_RESULT"
+
+
+def test_thinking_metrics_and_progress_line(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "think"
+    result = invoke(
+        tmp_path,
+        "--dir", str(tmp_path / "out"),
+        "--thinking-stall-chunks", "1",
+        env=env,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["thinking"]["total_chunks"] == 3
+    assert status["thinking"]["current_chunks"] == 0
+    assert status["thinking"]["segments"] == 1
+    assert status["log_bytes"]["jsonl"] > 0
+    assert "think=" in result.stderr and "/1c" in result.stderr
+
+
+def test_thinking_forever_still_times_out_and_keeps_heartbeat_separate(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "think-forever"
+    result = invoke(
+        tmp_path,
+        "--dir", str(tmp_path / "out"),
+        "--timeout-seconds", "1",
+        "--thinking-stall-chunks", "2",
+        env=env,
+    )
+    assert result.returncode == 4, result.stdout + result.stderr
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["timed_out"] is True
+    assert status["derived_state"] == "ABORTED_NO_RESULT"
+    assert status["thinking"]["total_chunks"] >= 2
+    assert status["last_progress_at"] < status["last_heartbeat_at"]
+    assert status["log_bytes"]["jsonl"] > 0
+
+
+def test_audit_stop_reports_thinking_runaway(tmp_path):
+    now = time.time()
+    iso = lambda offset: datetime.fromtimestamp(now - offset, timezone.utc).isoformat()
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "runaway.jsonl").write_text('{"type":"AgentThoughtChunk"}\n', encoding="utf-8")
+    (out / "runaway.jsonl.status.json").write_text(
+        json.dumps({
+            "exited": False,
+            "has_result": False,
+            "last_progress_at": iso(10),
+            "last_heartbeat_at": iso(1),
+            "thinking": {"since_at": iso(10), "current_seconds": 10, "current_chunks": 2},
+        }),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "audit-stop", "--dir", str(out),
+            "--names", "runaway", "--thinking-stall-seconds", "1", "--json",
+        ],
+        capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    active = json.loads(result.stdout)["data"]["active_tasks"]
+    assert active[0]["state"] == "THINKING_RUNAWAY"
+    assert "THINKING_RUNAWAY" in active[0]["alerts"]
+
+
+def test_audit_stop_default_scan_uses_threshold_arguments(tmp_path):
+    now = time.time()
+    iso = lambda offset: datetime.fromtimestamp(now - offset, timezone.utc).isoformat()
+    out = tmp_path / "watch"
+    out.mkdir()
+    (out / "runaway.jsonl").write_text('{"type":"AgentThoughtChunk"}\n', encoding="utf-8")
+    (out / "runaway.jsonl.status.json").write_text(
+        json.dumps({
+            "exited": False,
+            "has_result": False,
+            "last_progress_at": iso(10),
+            "last_heartbeat_at": iso(1),
+            "thinking": {"since_at": iso(10), "current_seconds": 10, "current_chunks": 2},
+        }),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "audit-stop",
+            "--thinking-stall-seconds", "1", "--json",
+        ],
+        capture_output=True, text=True, encoding="utf-8", timeout=10,
+        env={**os.environ, "SUBAGENT_DISPATCH_WATCH_DIR": str(out)},
+    )
+    assert result.returncode == 0, result.stderr
+    active = json.loads(result.stdout)["data"]["active_tasks"]
+    assert active[0]["state"] == "THINKING_RUNAWAY"
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["--thinking-stall-seconds", "--thinking-stall-chunks", "--log-bytes-limit"],
+)
+def test_nonpositive_threshold_arguments_exit_two(tmp_path, option):
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "status", "--dir", str(tmp_path),
+            "--names", "task", option, "0", "--json",
+        ],
+        capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert result.returncode == 2
+
+
+def test_starting_sidecar_is_visible_during_run(tmp_path):
+    bindir = fake_binary(tmp_path)
+    env = environment(tmp_path, bindir)
+    env["FAKE_MODE"] = "slow"
+    holder = {}
+
+    def worker():
+        holder["result"] = invoke(tmp_path, "--dir", str(tmp_path / "out"), env=env)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    deadline = time.monotonic() + 5
+    observed = None
+    status_path = tmp_path / "out" / "task.jsonl.status.json"
+    while time.monotonic() < deadline:
+        if status_path.exists():
+            observed = json.loads(status_path.read_text(encoding="utf-8"))
+            if observed.get("event_count", 0) >= 1:
+                break
+        time.sleep(0.02)
+    thread.join(timeout=15)
+    assert observed is not None and observed["started_at"] and observed["carrier"] == "grok"
+    assert holder["result"].returncode == 0
+
+
+def test_doctor_success_and_failure_exit_codes(tmp_path, monkeypatch):
+    cfg = load_config(config(tmp_path))
+    monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda cfg: {"models": [], "warnings": []})
+    monkeypatch.setattr(
+        doctor_module.shutil,
+        "which",
+        lambda name: sys.executable if name == sys.executable else ("resolved" if name == "grok" else None),
+    )
+    payload, code = doctor_module.doctor()
+    assert code == 0 and payload["ok"]
+    cfg.models["fake"]["auth_check"] = [sys.executable, "-c", "print('ready')"]
+    payload, code = doctor_module.doctor()
+    auth_checks = [item for item in payload["checks"] if item["name"] == "auth:fake"]
+    assert code == 0 and payload["ok"] and len(auth_checks) == 1 and auth_checks[0]["ok"]
+    cfg.models["fake"]["auth_check"] = ["missing-auth", "--json"]
+    payload, code = doctor_module.doctor()
+    auth_checks = [item for item in payload["checks"] if item["name"] == "auth:fake"]
+    assert code == 5 and not payload["ok"] and len(auth_checks) == 1 and "missing-auth" in auth_checks[0]["detail"]
+    monkeypatch.setattr(doctor_module, "load_config", lambda: (_ for _ in ()).throw(doctor_module.ConfigError("bad config")))
+    with pytest.raises(doctor_module.DoctorError) as error:
+        doctor_module.doctor()
+    assert error.value.code == 2
+
+
+def test_help_and_guard_stdlib_gates():
+    help_result = subprocess.run([sys.executable, "-S", str(CLI), "--help"], capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert help_result.returncode == 0 and "models" in help_result.stdout
+    guard = subprocess.run([sys.executable, "-S", str(CLI), "guard", "--event", "SessionStart", "--json"], input='{"event":"SessionStart"}', capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert guard.returncode == 0 and json.loads(guard.stdout) == {"decision": "allow"}
+
+
+def test_step_b2_preserves_dirty_worktree_and_reports_done_err_on_nonzero_exit(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "master"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+    (repo / "README.md").write_text("init\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    bindir = tmp_path / "step-bin"
+    bindir.mkdir()
+    script = tmp_path / "fake_step.py"
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "cwd = pathlib.Path(args[args.index('--cwd') + 1])\n"
+        "(cwd / 'fixed.txt').write_text('preserved', encoding='utf-8')\n"
+        "for item in [\n"
+        "    {'type': 'session', 'id': 'sess-issue50'},\n"
+        "    {'type': 'tool_execution_end', 'toolName': 'run_command', 'result': {'isError': True, 'terminate': True}, 'isError': True, 'executed': False, 'notExecuted': {'kind': 'blocked', 'by': 'no_approver'}},\n"
+        "    {'type': 'agent_end', 'willRetry': False, 'messageCount': 2},\n"
+        "]:\n"
+        "    print(json.dumps(item), flush=True)\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        binary = bindir / "step.bat"
+        binary.write_text(f'@"{sys.executable}" -S "{script.as_posix()}" %*\n', encoding="utf-8")
+    else:
+        binary = bindir / "step"
+        binary.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{script.as_posix()}" "$@"\n', encoding="utf-8")
+        binary.chmod(0o755)
+
+    cfg = tmp_path / "step-config.toml"
+    cfg.write_text(
+        '[ugw]\nbase_url = "https://ugw.example.invalid"\napi_key = "test-key-value"\ntimeout_sec = 5\n\n'
+        '[models.fake-step]\nharness = "step"\ncarrier_model = "step/step-5"\nsource = "direct"\n'
+        'tags = ["coding"]\ntimeout_sec = 30\n',
+        encoding="utf-8",
+    )
+    env = {
+        **os.environ,
+        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+        "SUBAGENT_DISPATCH_CONFIG": str(cfg),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "PYTHONUTF8": "1",
+    }
+    out = tmp_path / "out"
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "run",
+            "--model", "fake-step", "--mode", "B2", "--slug", "issue50-repro",
+            "--no-skill", "--dir", str(out), "--prompt-text", "fix it", "--json",
+        ],
+        cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
+    )
+    assert result.returncode == 3, result.stdout + result.stderr
+    status = json.loads((out / "issue50-repro.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["derived_state"] == "DONE_ERR"
+    assert status["exit_code"] == 3
+    assert status["permission_error"] is True
+    worktree = Path(status["worktree_path"])
+    assert worktree.exists()
+    assert (worktree / "fixed.txt").read_text(encoding="utf-8") == "preserved"
+    subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=repo, check=False, capture_output=True)

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "timeout_ms": 1500,
+  "cli": {
+    "module": "lib.cli",
+    "subcommand": "guard",
+    "timeout_ms": 1500,
+    "env": []
+  },
+  "events": [
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop"
+  ]
+}

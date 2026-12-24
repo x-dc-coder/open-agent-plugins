@@ -1,0 +1,54 @@
+# open-agent-plugins
+
+面向多宿主 AI Agent 的开源插件市场，提供开箱即用的技能插件。每个插件包含统一的 Core CLI、跨宿主 Hook 与完整文档，安装后即可直接使用。
+
+当前收录以下插件：
+
+| 插件 | 版本 | 简介 | 外部依赖 | 详细文档 |
+| --- | --- | --- | --- | --- |
+| `diagram-drawing` | `1.0.0` | 图表生成与校验：ER 图、功能模块图、时序图、用例图 | `uv`、`mmdc`（仅时序图需要） | [diagram-drawing.md](docs/plugins/diagram-drawing.md) |
+| `subagent-dispatch` | `0.3.0` | 模型优先的外部编排：按能力标签选模型、跨载体派发与分级验收 | Python 3.11+；按所选模型需要 `grok` / `claude` / `step` | [subagent-dispatch.md](docs/plugins/subagent-dispatch.md) |
+
+## 多宿主快速安装
+
+### Claude Code（Marketplace 方式）
+
+```bash
+claude plugin marketplace add x-dc-coder/open-agent-plugins
+claude plugin install diagram-drawing
+claude plugin install subagent-dispatch
+```
+
+安装完成后重启会话，插件技能即可通过技能名直接调用。
+
+### Antigravity
+
+在 Antigravity 插件设置中添加本仓库作为插件源（入口为 `.agents/plugins.json`），按名称安装 `diagram-drawing` 与 `subagent-dispatch`。
+
+### 离线 zip 下载
+
+1. 在仓库 GitHub Releases 页面下载对应插件的 `<plugin>-v<version>.zip` 与 `.sha256` 校验文件。
+2. 校验完整性后解压到本地任意固定目录。
+3. 将解压目录注册为宿主的本地插件源，或按宿主文档挂载。
+
+## 升级与完整性校验
+
+每个导出快照附带 `EXPORT_MANIFEST.json`，记录全量文件清单与 SHA-256。升级或离线下载后建议先校验再安装：
+
+```bash
+sha256sum <plugin>-v<version>.zip
+# 与对应的 .sha256 文件或 Release 页面哈希比对一致后再安装
+```
+
+## 许可证
+
+- 本仓库整体与全部收录插件均采用 MIT License，详见 [LICENSE](LICENSE)。
+- 第三方组件声明见各插件目录内的 `THIRD_PARTY_NOTICES.md`。
+
+## 贡献
+
+欢迎提交 Issue 与 Pull Request。提交前请确认：
+
+1. 插件具备自包含的 Core CLI 与技能文档，不依赖私有基础设施。
+2. 随附 `LICENSE`（MIT）与 `THIRD_PARTY_NOTICES.md`。
+3. 公开文档不含个人绝对路径、私有域名或凭据。

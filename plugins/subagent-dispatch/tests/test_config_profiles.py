@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from lib.config import ConfigError, load_config
+from lib.profiles import ProfileError, resolve_models
+from lib.redact import redact_text
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "lib" / "cli.py"
+
+
+def write_config(tmp_path: Path, models: str = "", ugw: str = 'api_key = "test_key_value"\ntimeout_sec = 3\n') -> Path:
+    path = tmp_path / "config.toml"
+    path.write_text('[ugw]\nbase_url = "https://ugw.example.invalid/"\n' + ugw + models, encoding="utf-8")
+    return path
+
+
+def model(harness="grok", source="ugw", extra="", model_id="coding"):
+    return f'\n[models.{model_id}]\nharness = "{harness}"\nsource = "{source}"\n{extra}\n'
+
+
+def test_config_load_defaults_and_key_file_precedence(tmp_path, monkeypatch):
+    key = tmp_path / "key.txt"
+    key.write_text("  test_file_secret_value\n", encoding="utf-8")
+    path = write_config(tmp_path, model(extra='tags = ["coding"]\nefforts = { high = ["review"] }'), f'api_key = "test_direct_secret_value"\napi_key_file = "{key.as_posix()}"\n')
+    cfg = load_config(path)
+    assert cfg.ugw["base_url"] == "https://ugw.example.invalid"
+    assert cfg.ugw["api_key"] == "test_direct_secret_value"
+    assert cfg.models["coding"]["carrier_model"] == "coding"
+    assert cfg.models["coding"]["timeout_sec"] == 1800
+    assert cfg.models["coding"]["efforts"] == {"high": ["review"]}
+    assert "secret" not in json.dumps(cfg.public_dict())
+    path.write_text(path.read_text(encoding="utf-8").replace('api_key = "test_direct_secret_value"\n', ''), encoding="utf-8")
+    assert load_config(path).ugw["api_key"] == "test_file_secret_value"
+    monkeypatch.setenv("SUBAGENT_DISPATCH_CONFIG", str(path))
+    assert load_config().path == path
+
+
+@pytest.mark.parametrize("extra", ['unknown = 1', ' '.join(('api_key', '=', '1')), 'timeout_sec = 0', 'base_url = "file:///tmp/x"'])
+def test_config_rejects_invalid_ugw(tmp_path, extra):
+    path = write_config(tmp_path, model())
+    text = path.read_text(encoding="utf-8").replace('api_key = "test_key_value"\ntimeout_sec = 3', extra)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_config(path)
+
+
+def test_config_rejects_unknown_top_model_keys_and_bad_enums(tmp_path):
+    path = write_config(tmp_path, model() + 'unexpected = "x"\n')
+    with pytest.raises(ConfigError, match="未知键"):
+        load_config(path)
+    path = write_config(tmp_path, model(harness="other"))
+    with pytest.raises(ConfigError, match="harness"):
+        load_config(path)
+    path = tmp_path / "extra.toml"
+    path.write_text('[ugw]\nbase_url="https://ugw.example.invalid"\nextra=1\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="未知键"):
+        load_config(path)
+
+
+def test_missing_config_is_structured_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUBAGENT_DISPATCH_CONFIG", str(tmp_path / "missing.toml"))
+    with pytest.raises(ConfigError):
+        load_config()
+
+
+def test_redaction_covers_common_forms():
+    text = " ".join([
+        "Bearer abc",
+        ": ".join(("x-api-key", "def")),
+        "=".join(("api_key", "ghi")),
+        "=".join(("token", "jkl")),
+        "=".join(("secret", "mno")),
+        "=".join(("password", "pqr")),
+        "https://user:pass@example.invalid/",
+    ])
+    masked = redact_text(text, ["abc"])
+    for secret in ("abc", "def", "ghi", "jkl", "mno", "pqr", "user:pass"):
+        assert secret not in masked
+    assert masked.count("***") >= 7
+
+
+def test_ugw_mixed_local_direct_unbound_and_filters(tmp_path):
+    path = write_config(tmp_path, model(extra='tags=["fallback"]\ndefault_effort="high"\ntimeout_sec=99') + model("step", "direct", model_id="local-step"))
+    cfg = load_config(path)
+    remote = {"schema_version": "1", "models": [
+        {"id": "coding", "available": True, "tags": ["coding"], "efforts": {}, "timeout_sec": 100},
+        {"id": "unbound", "available": True},
+    ]}
+    result = resolve_models(cfg, fetcher=lambda cfg: remote, capability="CODING")
+    row = result["models"][0]
+    assert row["profile_source"] == "mixed"
+    assert row["tags"] == ["coding"] and row["default_effort"] == "high" and row["timeout_sec"] == 100
+    assert result["unbound_models"][0]["id"] == "unbound"
+    result = resolve_models(cfg, fetcher=lambda cfg: remote, tag="review")
+    assert result["models"] == []
+    result = resolve_models(cfg, fetcher=lambda cfg: remote, harness="step", available_only=True)
+    assert result["models"][0]["profile_source"] == "local"
+    assert result["models"][0]["available"] is True
+
+
+def test_ugw_full_and_local_sources_and_missing_remote(tmp_path):
+    cfg = load_config(write_config(tmp_path, model(extra='tags=["fallback"]\ndefault_effort="high"\ntimeout_sec=99\nefforts={medium=["coding"]}')))
+    full = {"schema_version": "1", "models": [{"id": "coding", "available": True, "tags": ["coding"], "default_effort": "low", "timeout_sec": 10, "efforts": {"high": ["review"]}}]}
+    assert resolve_models(cfg, fetcher=lambda cfg: full)["models"][0]["profile_source"] == "ugw"
+    empty = {"schema_version": "1", "models": [{"id": "coding", "available": True}]}
+    assert resolve_models(cfg, fetcher=lambda cfg: empty)["models"][0]["profile_source"] == "local"
+    missing = resolve_models(cfg, fetcher=lambda cfg: {"schema_version": "1", "models": []})["models"][0]
+    assert missing["available"] is False and missing["profile_source"] == "local"
+
+
+def test_offline_and_profile_errors(tmp_path):
+    cfg = load_config(write_config(tmp_path, model() + model("step", "direct", model_id="local-step")))
+    result = resolve_models(cfg, offline=True)
+    assert [row["available"] for row in result["models"]] == [None, True]
+    assert result["warnings"] and result["offline"]
+    with pytest.raises(ProfileError):
+        resolve_models(cfg, fetcher=lambda cfg: {"schema_version": "2", "models": []})
+    with pytest.raises(ProfileError) as error:
+        resolve_models(cfg, fetcher=lambda cfg: (_ for _ in ()).throw(OSError("Bearer test_key_value")))
+    assert "test_key_value" not in str(error.value) and "***" in str(error.value)
+
+
+def test_cli_offline_envelope_and_errors(tmp_path):
+    path = write_config(tmp_path, model())
+    env = {**os.environ, "SUBAGENT_DISPATCH_CONFIG": str(path)}
+    result = subprocess.run([sys.executable, "-S", str(CLI), "models", "--offline", "--json"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["status"] == "ok"
+    assert result.stderr == ""
+    env["SUBAGENT_DISPATCH_CONFIG"] = str(tmp_path / "missing")
+    result = subprocess.run([sys.executable, "-S", str(CLI), "models", "--offline", "--json"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=10)
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["status"] == "error"
+    assert result.stderr == ""

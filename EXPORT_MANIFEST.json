@@ -1,0 +1,491 @@
+{
+  "schema_version": 1,
+  "generator": "scripts/export-public.py",
+  "files": [
+    {
+      "path": ".agents/plugins.json",
+      "sha256": "4840fc47836c4809424430d20ddae8b434976d3ba085de3643107931004723c3",
+      "size": 61
+    },
+    {
+      "path": ".claude-plugin/marketplace.json",
+      "sha256": "f77ef4d5d5f4a3b2a4399b6b85b7acfca273fdc3e8d78491b9f4b3a502a2c79b",
+      "size": 981
+    },
+    {
+      "path": "plugins/diagram-drawing/.claude-plugin/plugin.json",
+      "sha256": "e0765349bce12ea87b73604fcd1d917fe0da467c4d2387abd6aca4da278df6b4",
+      "size": 348
+    },
+    {
+      "path": "plugins/diagram-drawing/CHANGELOG.md",
+      "sha256": "47b71f99e6b93d52d73ebecfdb52e2bb64dd7c2a4bf28dc8d18d273a4f75dc57",
+      "size": 234
+    },
+    {
+      "path": "plugins/diagram-drawing/LICENSE",
+      "sha256": "66541c7e327291fc7441d6f91c04cf5111bde2323e5347adf0ab94dead4e2911",
+      "size": 1061
+    },
+    {
+      "path": "plugins/diagram-drawing/README.md",
+      "sha256": "d84cd3bb34e7745544aa3a03c7096edbcee1398aa70d84493d70f969c4cbac74",
+      "size": 2046
+    },
+    {
+      "path": "plugins/diagram-drawing/THIRD_PARTY_NOTICES.md",
+      "sha256": "325dfe29c9c1af99e69b7650d573688f934f480bca4f0d823d1b19cf06331d46",
+      "size": 756
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks.json",
+      "sha256": "ad28c75b825f9a65fcb9c95771ab7292f6e33af4f9790e970a070ce79f4fc43b",
+      "size": 950
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks.yaml",
+      "sha256": "9dd5a26c8c7d575e9fa1e77946ff82cf0a96db73fac81ae4f0285da9d81538ce",
+      "size": 505
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/adapters/antigravity.mjs",
+      "sha256": "db717810f1a7d2c36258870e2ab06582956eec65596c520908e5816e876f659e",
+      "size": 3446
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/adapters/claude-code.mjs",
+      "sha256": "9825c0f09e2fa2457dde6e6ccbc1a8e0c7dc154c16cf718d14c93dfba6ecb71f",
+      "size": 2545
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/adapters/claude-or-grok.mjs",
+      "sha256": "867002438a8f720ce724d3d14a8530b0eda07d51ca24a24fe8f1f64c0442e8e7",
+      "size": 2341
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/adapters/grok.mjs",
+      "sha256": "31bb604bc0f8eb2c1c36eb00bc28c0e124b4fafeae0c41eb13fdccfce7036ac9",
+      "size": 3849
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/core/normalize.mjs",
+      "sha256": "c059d3a6ee7119cdf25a47340caa0fd023fffb9d3dc459a1f8a3ac1d8d8db936",
+      "size": 6757
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/core/runner.mjs",
+      "sha256": "cef8bbbb585a47d3e8a9174bd7de131fda105f3cd1618cdbd93e07d2d0526ed6",
+      "size": 10887
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/hooks.json",
+      "sha256": "bc81d990d637e1c9df3140db9a75d81583ab962537e53fed5b6e90b8a87b930e",
+      "size": 1253
+    },
+    {
+      "path": "plugins/diagram-drawing/hooks/runtime.json",
+      "sha256": "cc5e97defc41b76a11e4f5932f6a8d7e8609744a6117fbd4f453946651530010",
+      "size": 241
+    },
+    {
+      "path": "plugins/diagram-drawing/lib/__init__.py",
+      "sha256": "8828d4be76498fe0da6b66db245996e13e90f9363e4acab105014954dcada219",
+      "size": 61
+    },
+    {
+      "path": "plugins/diagram-drawing/lib/cli.py",
+      "sha256": "01ebc93572efd30bc9744460c0d67cdd6be11a046e2bcc9933d1686962b7c33c",
+      "size": 16834
+    },
+    {
+      "path": "plugins/diagram-drawing/lib/fonts.py",
+      "sha256": "f493aa1a8e94a46d918cfdeb63420ea572f3e2dea024aad241422e6d48e02465",
+      "size": 3891
+    },
+    {
+      "path": "plugins/diagram-drawing/lib/guard.py",
+      "sha256": "7ebc0919c864f522c6a4b19611a55e3b1f4e1d80948d3d31aa66c2cfd2531b1b",
+      "size": 22016
+    },
+    {
+      "path": "plugins/diagram-drawing/lib/output.py",
+      "sha256": "15c069f5cf3a2a867d8c533dbaf16ce59a1453d3b73626b04eedbdbeaddfa7e9",
+      "size": 6353
+    },
+    {
+      "path": "plugins/diagram-drawing/plugin.json",
+      "sha256": "2a865d4a9fdb819b69e8a472dc18af49fd2cc61283aeb3b50a72b4490c171170",
+      "size": 315
+    },
+    {
+      "path": "plugins/diagram-drawing/pyproject.toml",
+      "sha256": "aa20632377a523022cbe548f3b78a7c9dda4867410e5227ef6378822420a028e",
+      "size": 392
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/SKILL.md",
+      "sha256": "b8a12aa085ff77cff302f5376ecf39bbe942b42a6a822c115e60f361fe3844a4",
+      "size": 6141
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/er.md",
+      "sha256": "629e7894660c9ffff7c9441dac4a1ba4e4a048f7b594b581ff1aab2966d4111f",
+      "size": 2825
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/flow.md",
+      "sha256": "539f6111f75f4bcd07517999d634e3ca9bef6eb3e9b223f23f218e1abcc1ebea",
+      "size": 12354
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/module.md",
+      "sha256": "a393307d5349627afdceeee4e6d93baa13694672623bcff5ca5a22aa9c5bd5a1",
+      "size": 3135
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/output-convention.md",
+      "sha256": "138c9c5c5c04cc3578a862907e1984b2b52823e4eaa73a5e07a1279c5159b0e8",
+      "size": 2333
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/sequence.md",
+      "sha256": "02987a099e59f8ab4b0b314bd964523d48a9971e3a064686d21d931a752cee4c",
+      "size": 5697
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/references/usecase.md",
+      "sha256": "b5320f06e3aca117e3aa3aaad14944e64e579b73a15fb1bb2b259ced0b085a7b",
+      "size": 3586
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-er/scripts/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-er/scripts/cli.py",
+      "sha256": "d3a8ba34645890d52f09233260f16aacd4affc354870eede1c1e5c2f661c3835",
+      "size": 709
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-er/scripts/models.py",
+      "sha256": "702e68f5b12bb6f1407e983f12215d18d70210cfe95998019580f238238564df",
+      "size": 1078
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-er/scripts/parser.py",
+      "sha256": "07b2243b5dbb17ec9b7eba6ba98ce28d09d0cc168db9f783eb6a926911daf659",
+      "size": 6355
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-er/scripts/renderer.py",
+      "sha256": "65a884ef2e6da9c50cc0d8ae8514ba2f9322415ede98cb91817b0c90fb7097cd",
+      "size": 12070
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-module/docs/module/diagram/system.png",
+      "sha256": "43eaeb5a9345195b08cc75b6c65909d3e6d9c47bd40b598187b973cacbb88881",
+      "size": 214021
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-module/docs/module/json/food_forum.json",
+      "sha256": "7c0f1d37b1ba6c36fb098f551fa1492d4189e0341cd8e1488995ef0656a8f7ee",
+      "size": 1133
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-module/scripts/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-module/scripts/cli.py",
+      "sha256": "55db196d6f7035aa13077005ce4f24b8f2092d6ca455ff6311bab4163d29fa8e",
+      "size": 713
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-module/scripts/module.py",
+      "sha256": "c1edf345d46153de7f7719f80fc5425c86dece43f3526fe61a9c077eb3d1e9fc",
+      "size": 16727
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-sequence/docs/sequence/json/system-call-flow.json",
+      "sha256": "9dbfeef0ea3d21bb41f5af8dfd52b764f05dc2ff7d6a911a0abecc5999331bf7",
+      "size": 2271
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-sequence/scripts/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-sequence/scripts/cli.py",
+      "sha256": "2e5fa7a619cf0b0a32ac947fe65363108ee9df5196e63004cd74b5e6924b90e9",
+      "size": 715
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/docs/usecase/diagram/user.png",
+      "sha256": "7c407c3fa21a79cbaf532b5c4d2bd673c8e67b611efa8b950620f47d6986e6cb",
+      "size": 66199
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/docs/usecase/json/admin.json",
+      "sha256": "e4161a69eb73700b0137b5b280b6d7d4a621c6c0e32c0931724b38fb877ef2d0",
+      "size": 123
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/docs/usecase/json/user.json",
+      "sha256": "3cc728fab4b23458c31b427391b64bf090e032ce227197d1835157037013ae6d",
+      "size": 148
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/scripts/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/scripts/cli.py",
+      "sha256": "30b81bd201ab9a7d97c78c07531c9e94c562d0f2d1fd7f5e4772f06f93d229e0",
+      "size": 714
+    },
+    {
+      "path": "plugins/diagram-drawing/skills/diagram/scripts/diagram-usecase/scripts/usecase.py",
+      "sha256": "e37f153bd0a1736be78e6f3ec91f2518ca6c7bce6ec6b0dba9916b37df11c4f7",
+      "size": 19472
+    },
+    {
+      "path": "plugins/diagram-drawing/tests/test_diagram_plugin.py",
+      "sha256": "2c7ac8bf18a4682454a7f30dc3074aefcc250d12324afc2b14cad22949b42aa6",
+      "size": 28334
+    },
+    {
+      "path": "plugins/diagram-drawing/tests/test_hooks.mjs",
+      "sha256": "c2644a22acc6fcd6d338b51ec112e07364d904302e54c3054e26368b685a510b",
+      "size": 23086
+    },
+    {
+      "path": "plugins/diagram-drawing/uv.lock",
+      "sha256": "2ab4ec0deb293446cb5ccedc3be5a9976a67f537ce132f2181b0452fcba02e23",
+      "size": 31978
+    },
+    {
+      "path": "plugins/subagent-dispatch/.claude-plugin/plugin.json",
+      "sha256": "6deea6b2320d473cde65e5d73e6bc38a4dae411d03523d4fd23a0008ad0b4109",
+      "size": 586
+    },
+    {
+      "path": "plugins/subagent-dispatch/CHANGELOG.md",
+      "sha256": "71144e6b314b4e48c966b483abbe69df274840fce600067b120f35e37052e78d",
+      "size": 1392
+    },
+    {
+      "path": "plugins/subagent-dispatch/LICENSE",
+      "sha256": "e60ec5ed55c3bb321652297db8479c282345507f5faa278c22f2902aca69b2f4",
+      "size": 1082
+    },
+    {
+      "path": "plugins/subagent-dispatch/README.md",
+      "sha256": "28a33d5ab2db105ada0ead3b4dec5ab0c1db09f4a2ab0f201fad3c85ceed3fb3",
+      "size": 2052
+    },
+    {
+      "path": "plugins/subagent-dispatch/THIRD_PARTY_NOTICES.md",
+      "sha256": "99f22b04414c1ac9920987c3fe73f8ceaa2f7640e63e9fc73d55b452f09777d1",
+      "size": 510
+    },
+    {
+      "path": "plugins/subagent-dispatch/assets/config.example.toml",
+      "sha256": "2b37e54c229e0a7cf94421b5cb082979cd6e285ec40bae92ff3434a713c0ff8d",
+      "size": 1070
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks.json",
+      "sha256": "ad28c75b825f9a65fcb9c95771ab7292f6e33af4f9790e970a070ce79f4fc43b",
+      "size": 950
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks.yaml",
+      "sha256": "b59c581a012ea5145472f1922b07e44c22c354d7b72c49886aaca179e1a18ad3",
+      "size": 534
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/adapters/antigravity.mjs",
+      "sha256": "db717810f1a7d2c36258870e2ab06582956eec65596c520908e5816e876f659e",
+      "size": 3446
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/adapters/claude-code.mjs",
+      "sha256": "9825c0f09e2fa2457dde6e6ccbc1a8e0c7dc154c16cf718d14c93dfba6ecb71f",
+      "size": 2545
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/adapters/claude-or-grok.mjs",
+      "sha256": "867002438a8f720ce724d3d14a8530b0eda07d51ca24a24fe8f1f64c0442e8e7",
+      "size": 2341
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/adapters/grok.mjs",
+      "sha256": "31bb604bc0f8eb2c1c36eb00bc28c0e124b4fafeae0c41eb13fdccfce7036ac9",
+      "size": 3849
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/core/normalize.mjs",
+      "sha256": "c059d3a6ee7119cdf25a47340caa0fd023fffb9d3dc459a1f8a3ac1d8d8db936",
+      "size": 6757
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/core/runner.mjs",
+      "sha256": "cef8bbbb585a47d3e8a9174bd7de131fda105f3cd1618cdbd93e07d2d0526ed6",
+      "size": 10887
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/hooks.json",
+      "sha256": "bc81d990d637e1c9df3140db9a75d81583ab962537e53fed5b6e90b8a87b930e",
+      "size": 1253
+    },
+    {
+      "path": "plugins/subagent-dispatch/hooks/runtime.json",
+      "sha256": "0c9aacd0ef410973a910ea4c21d6c4c0ac889121b8fee83ddd4bbeae9318388c",
+      "size": 282
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/__init__.py",
+      "sha256": "07229b95b7242a3d5675d6ee5e80b2a1e22f8ebd908e1d8d0cb63f4505f1d88b",
+      "size": 74
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/cli.py",
+      "sha256": "0d9786ffb8e51ef27bafc5540d98f57a7b42accb15a71e0e37e043e9393ea51c",
+      "size": 16379
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/config.py",
+      "sha256": "b759b23f915280f1b52ef608556c639173b7f81cee303642c8e5546a5930d016",
+      "size": 7387
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/doctor.py",
+      "sha256": "ab5573c41a4c79ac51829d704f4f925ab293e0e37c4de5492e7128c596e3b867",
+      "size": 2072
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/drivers.py",
+      "sha256": "d3094ae8f2c61495eed3c00ad02c17f89d56f21e1d661bdd62b24335e7e1f9ff",
+      "size": 28550
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/extract.py",
+      "sha256": "e67bafe50c51f0672fde0475c49aa7f7b9d8cc427ebcbf75ccc1cc068f400e8c",
+      "size": 4267
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/guard.py",
+      "sha256": "07dd281f45a27734f934b2d96e0b98e97a848ad05840281cda426b9130341d66",
+      "size": 7784
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/handoff.py",
+      "sha256": "b4c2a6b59376faeab095f1f9ebed25a8cd2fba6aae08d76eed3fc2c9a42bfc18",
+      "size": 10006
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/monitor.py",
+      "sha256": "b57e733c5e3b964acba8bd6e6a2ce4d6af4dd0651ecbf95f61ae549972a801e4",
+      "size": 15727
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/profiles.py",
+      "sha256": "b73a30b5bb8eebb0de4ee617d6b96f802f9a8fc3dac1eec2549e1b7c3c311c8d",
+      "size": 6256
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/redact.py",
+      "sha256": "a3771d9fc5bfb536ae82a1287709d0172d0bc429a611d2c39aee49df0a150533",
+      "size": 980
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/runner.py",
+      "sha256": "974bd7d41e24e659d072e8aaf7c33b3a50128c00aecdc32ea6911e8de9fc3fec",
+      "size": 25140
+    },
+    {
+      "path": "plugins/subagent-dispatch/lib/skills.py",
+      "sha256": "83b42de20bde5fa694f56cd35033a1793bc834b904e4848b5f86b93909f6dcad",
+      "size": 6133
+    },
+    {
+      "path": "plugins/subagent-dispatch/plugin.json",
+      "sha256": "c21ea0e06f32a87f5afa9bfe5f9105a7dadfce14655a837d8224e80171ca0fb2",
+      "size": 591
+    },
+    {
+      "path": "plugins/subagent-dispatch/pyproject.toml",
+      "sha256": "e5f6849c780e3a44b298461cd0f52b71973ee278b9b865fb99bf8d450ecd45a6",
+      "size": 404
+    },
+    {
+      "path": "plugins/subagent-dispatch/skills/subagent-dispatch/SKILL.md",
+      "sha256": "f74614bb962a7adc09ca2846d93132e7b1a381a272db712214b1f53021605cf3",
+      "size": 6666
+    },
+    {
+      "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/cli-contract.md",
+      "sha256": "dde366bfb8b62e0477f7b621af7f768f53f403137ffafd72a23ca067740b5dd7",
+      "size": 8693
+    },
+    {
+      "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/handoff-schemas.md",
+      "sha256": "52375a1ec7e0ea5feb1888df7d3d41664f2d9f1818a0c0ac100df4c79cf82945",
+      "size": 5161
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_config_profiles.py",
+      "sha256": "7c7a13956065ded18b262fc68d8379be1ac9e7aca8fddefcf8e402502b47df63",
+      "size": 7162
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_drivers.py",
+      "sha256": "52d6ee9f9ab174aa74c53d02b9899cf4a79f2b113eab9d4f6d12f56d8d18648c",
+      "size": 16059
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_guard_stdlib.py",
+      "sha256": "1e55e4d18c68d849e960c9d12303d7c5c691c07789a829058652df8ce98ed0af",
+      "size": 9533
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_handoff_schemas.py",
+      "sha256": "db5df3879138503be809cc9941a3431488c55877c7c851ede169b1183cc0ea66",
+      "size": 4302
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_hooks.mjs",
+      "sha256": "798c095c29eb641c94381aaad823cbc943327985dac6c5a5ed050218c37be04d",
+      "size": 7953
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_review_regressions.py",
+      "sha256": "d5f582affa063d64d260a837e774fc6b1aa333f0e4393b5313867cf4f202e978",
+      "size": 14126
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_runner_and_cli.py",
+      "sha256": "24a5e6e029fb0ad7775e2be2586911a83038906d0e598e0ff6dd79c43b63f57d",
+      "size": 17437
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_skills_and_extract.py",
+      "sha256": "5a936cb9a24a5d74546553778b723f8f0f4b477c32300c6e2b293c05a489bfca",
+      "size": 5974
+    },
+    {
+      "path": "plugins/subagent-dispatch/tests/test_wait_monitor.py",
+      "sha256": "9cbab56304cecbd56a2d926f282ae7a074b111a7d525e6b23912b5f78b791653",
+      "size": 8171
+    },
+    {
+      "path": "plugins/subagent-dispatch/uv.lock",
+      "sha256": "0d06680804aa1d16ed1c42cd7a381e63c48d223003c86c6d393a3e7772670e52",
+      "size": 4659
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "agent-plugins",
+  "owner": {
+    "name": "x-dc"
+  },
+  "plugins": [
+    {
+      "name": "diagram-drawing",
+      "source": "./plugins/diagram-drawing",
+      "description": "Generate and validate ER, module, sequence, and use case diagrams.",
+      "version": "1.0.0",
+      "category": "drawing",
+      "strict": true
+    },
+    {
+      "name": "subagent-dispatch",
+      "source": "./plugins/subagent-dispatch",
+      "description": "Model-first external orchestration with local model-to-harness bindings, UGW capability profiles, and a standard-library Python Core CLI across grok, claude, and step. Supports capability routing, isolated A1/A2/B1/B2 dispatch, cross-carrier monitoring and extraction, hard verification, and L3 escalation. 当用户需要通过 /subagent-dispatch 按能力选择模型并跨载体协同设计、编码、调研或交叉评审时使用。",
+      "version": "0.3.0",
+      "category": "standalone",
+      "strict": true
+    }
+  ]
+}

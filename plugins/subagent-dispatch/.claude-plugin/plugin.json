@@ -1,0 +1,9 @@
+{
+  "name": "subagent-dispatch",
+  "version": "0.3.0",
+  "description": "Model-first external orchestration with local model-to-harness bindings, UGW capability profiles, and a standard-library Python Core CLI across grok, claude, and step. Supports capability routing, isolated A1/A2/B1/B2 dispatch, cross-carrier monitoring and extraction, hard verification, and L3 escalation. 当用户需要通过 /subagent-dispatch 按能力选择模型并跨载体协同设计、编码、调研或交叉评审时使用。",
+  "author": {
+    "name": "x-dc"
+  },
+  "hooks": "./hooks/hooks.json"
+}

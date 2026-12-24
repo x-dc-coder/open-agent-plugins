@@ -1,0 +1,100 @@
+# CLI 契约
+
+入口：`python -S <PLUGIN_ROOT>/lib/cli.py`。Python 3.11+ 标准库；`guard` 热路径不加载 `tomllib`、`urllib` 或 `subprocess`。业务子命令均支持 `--json`。
+
+## 输出与退出码
+
+`--json` 成功输出 `{"status":"ok","data":...}`；失败输出 `{"status":"error","error":{"code":"...","message":"...","details":...}}`，`stdout` 始终只有一个 JSON 对象（调用方解析 JSON 时仅读取 `stdout`）。`run` 默认向 `stderr` 输出脱敏的低频进度摘要行（启动、首事件、每 15 秒、`result`/`error`、终态各一行，可用 `--quiet` 关闭）；`--dry-run` 不输出进度行。非 JSON 模式输出简要文本，错误写 stderr。`guard` 例外：始终向 stdout 输出裸决策 JSON 并退出 0。
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 成功、全部终态、guard 正常完成 |
+| 2 | 用法、配置、输入、技能歧义或前置条件错误 |
+| 3 | 执行终态异常、无有效提取内容、契约校验失败 |
+| 4 | 等待或执行超时 |
+| 5 | 外部依赖、UGW、鉴权或内部错误 |
+
+## 子命令
+
+| 命令 | 关键参数 | 行为 |
+| --- | --- | --- |
+| `models` | `--offline`、`--capability`、`--tag`、`--harness`、`--available-only` | 合并本地与 UGW profiles |
+| `doctor` | 无 | 只读检查配置、UGW、绑定 Harness 与 `auth_check` |
+| `run` | `--model`、`--mode`、`--slug`、`--dir`、`--skill` / `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
+| `plan` | `--model`、可选 `--carrier`、模式与 prompt 参数 | 构建纯数据 ExecutionPlan；有配置时按模型推导 Harness |
+| `extract` | `--jsonl` 或 `--dir` + `--slug`、`--out` | 写 Markdown 元数据与最终结果 |
+| `status` | `--dir`、`--names`、`--stall-seconds`、thinking/日志阈值 | 只读状态快照 |
+| `wait` | `status` 参数 + `--poll-seconds`、`--max-wait-seconds`、`--tail-lines` | 并发等待；0/3/4 对应全部终态/部分异常/超时 |
+| `audit-stop` | 可选 `--dir`、`--names`、thinking/日志阈值 | 审计活跃任务；默认扫描 `.work` 与默认产物运行目录 |
+| `validate-handoff` | `--kind`、`--file`、可选 `--write-atomic` | 四类结构化交接校验与受控原子落盘 |
+| `normalize-stream` | `--carrier`、`--jsonl`、`--exit-code`、`--out-status` | 跨载体状态归一化 |
+| `guard` | 可选 `--event`、兼容 `--json` | stdin 读取规范化 Hook 请求，输出裸决策 |
+
+`run --list-skills --json` 仅列出技能池。模式为 `A1`、`A2`、`B1`、`B2`、`ResumeA1`、`ResumeB`；恢复模式要求 `--resume`。
+
+默认产物为 `<cwd>/skills-output/subagent-dispatch/subagent-dispatch/<YYYYMMDD-HHMMSS>/`。侧车为 `<slug>.jsonl.status.json`，原始流为 `<slug>.jsonl`，stderr 为 `<slug>.jsonl.stderr.log`，结果为 `<slug>.result.md`，合并 prompt 为 `.work/<slug>.merged.prompt.md`。
+
+状态：`MISSING`、`STARTING`、`RUNNING`、`STALLED`、`THINKING_RUNAWAY`、`DONE_OK`、`DONE_ERR`、`DONE_UNVERIFIED`、`MAX_TURNS_REACHED`、`PROMPT_ACK_TIMEOUT`、`ABORTED_NO_RESULT`。`THINKING_RUNAWAY` 是活跃异常态，不是终态；`wait` 遇到它返回 `PARTIAL_ANOMALY`（3）。提取回退状态为 `INCOMPLETE_ASSISTANT_FALLBACK`。
+
+## 心跳、进展与 thinking 阈值
+
+`run`、`status`、`wait`、`audit-stop` 均接受以下正数参数（chunk 与字节阈值必须为整数）；非正数返回退出码 2：
+
+| 参数 | 默认值 | 含义 |
+| --- | --- | --- |
+| `--thinking-stall-seconds` | `600` | 当前连续 thinking 时长达到该秒数时报告 `THINKING_RUNAWAY` |
+| `--thinking-stall-chunks` | `100000` | 当前连续 thinking chunk 数达到该值时报告 `THINKING_RUNAWAY` |
+| `--log-bytes-limit` | `268435456` | JSONL 与 stderr 实际/侧车累计字节总和超过 256 MiB 时追加 `LOG_BLOAT` 告警 |
+
+新侧车包含 `last_heartbeat_at`（任意 stdout 行到达时间）与 `last_progress_at`（仅有效语义进展刷新）。`status.idle_seconds` 按 `last_progress_at` 计算，`heartbeat_idle_seconds` 按 JSONL/debug mtime 与 `last_heartbeat_at` 的最大值计算；纯 thinking 或未知心跳不会重置进展 idle。旧侧车没有 `last_heartbeat_at`，继续沿用历史 `max(all activity)` 行为。
+
+侧车 `thinking` 记录当前/最大/累计 thinking 时长与 chunk 数、分段数和 `since_at`；`log_bytes` 分别记录 JSONL 与 stderr 字节数。`status` / `wait` 返回 `alerts`、`thinking`、`log_bytes`、`runtime_seconds`，新侧车还返回 `heartbeat_idle_seconds`。其中 `alerts` 中的 `THINKING_RUNAWAY` 为高水位标记（一旦单段跨过阈值，后续恢复进展仍保留以留存证据，而活跃态 `state` 仅在当前段超限且心跳未停滞时报告 `THINKING_RUNAWAY`）。`run` 进度行追加 `think=<秒>s/<chunk>c`，`--quiet` 仍完全关闭进度行。wall-clock `--timeout-seconds` 始终优先生效，超时退出 4 并写 `ABORTED_NO_RESULT`。
+
+## 配置 Schema
+
+路径：`SUBAGENT_DISPATCH_CONFIG` > `~/.config/subagent-dispatch/config.toml`。未知顶层键、未知模型子键均拒绝；密钥不出现在对象序列化或错误消息中。
+
+```toml
+[ugw]
+base_url = "https://ugw.example.invalid"
+api_key = "${UGW_API_KEY}"
+# api_key_file = "${UGW_API_KEY_FILE}"
+timeout_sec = 10
+
+[models.coding]
+harness = "grok"
+carrier_model = "coding-model"
+source = "ugw"
+tags = ["coding", "review"]
+default_effort = "high"
+timeout_sec = 1800
+efforts = { medium = ["coding"], high = ["review", "arch"] }
+# auth_check = ["step", "auth", "check", "--json"]
+notes = "Local binding and fallback capabilities."
+```
+
+`ugw.base_url` 必填且仅接受 HTTP(S)，尾部斜杠去除。`api_key` 与 `api_key_file` 可并存，非空 `api_key` 优先；文件支持 `~`、读取后 strip、上限 64KB。`timeout_sec` 默认 10 秒。
+
+每个 `[models.<id>]` 必须提供 `harness: grok|claude|step`。`carrier_model` 缺省为模型 ID；`source` 缺省 `ugw`，`direct` 表示直连本机 Harness。`tags` 与 `efforts` 为离线能力兜底；`default_effort` 与正整数 `timeout_sec`（默认 1800）提供本地兜底；`auth_check` 是只读探活命令数组；`notes` 为说明。可选 `[harnesses.<harness>.env]` 允许按载体注入非密钥白名单环境变量（如 `HTTPS_PROXY`、`NO_PROXY`、`ANTHROPIC_BASE_URL`），命令行 `--env` 优先级更高，密钥类键名被硬拒绝。
+
+## UGW 合并与能力路由
+
+请求 `GET <base_url>/v1/models/profiles`，Bearer 鉴权，响应上限 2MiB，要求 `schema_version == "1"` 且 `models` 为数组。请求或协议失败退出 5。
+
+- `direct`：始终 `available=true`、`profile_source=local`，能力以本地为准。
+- `ugw` 远端命中：`available=bool(remote.available)`；`tags` / `default_effort` / `timeout_sec` / `efforts` 逐字段使用远端非空值，否则本地兜底。全部有效字段来自远端为 `ugw`，至少一项兜底为 `mixed`，远端无能力字段为 `local`。
+- `ugw` 远端缺失：`available=false`，使用本地兜底。
+- 离线：不请求网络，`ugw` 为 `available=null`，`direct` 为 `true`，均标 `local` 并附警告。
+- 未在本地绑定的远端模型进入 `unbound_models`，不可直接派发。
+
+`--capability` / `--tag` 精确匹配 `tags` 或 `efforts` 任一 value 中的标签，大小写不敏感；可再按 Harness 与可用性过滤。建议先查能力，再选异构模型，通过 `run --model <id>` 固定本地绑定，CLI 不执行猜测式模型路由。
+
+## 安全边界
+
+- 日志、stderr、状态、账本与错误统一脱敏；共享正则覆盖 Bearer、x-api-key 请求头、`api_key` / `token` / `secret` / `password` 赋值字段、URL userinfo 与显式密钥。
+- `run --dry-run` 不创建 worktree、不写状态、不启动子进程。
+- B1 在目标 Git 仓库非空时默认拒绝；`--allow-dirty` 才显式绕过。
+- 超时终止进程树并写 `ABORTED_NO_RESULT` / `timed_out=true`，退出 4。
+- 账本追加到 `$XDG_STATE_HOME/agent-plugins/subagent-dispatch/history.jsonl`（默认 `~/.local/state/...`），使用有超时的锁文件。
+- Step 始终关闭 stdin；Claude 的 prompt 文件与短文本统一经 stdin 传递且不进入 argv；Grok 使用 `--prompt-file`。Windows `.cmd` / `.bat` 参数逐项引用并中和百分号展开，延迟展开关闭。
+- Windows `.cmd` / `.bat` 通过 COMSPEC 参数数组启动，禁用 `shell=True`。

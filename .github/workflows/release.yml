@@ -1,0 +1,146 @@
+name: release-plugin
+
+on:
+  push:
+    tags:
+      - "*-v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-package:
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.meta.outputs.plugin }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Validate tag and plugin versions
+        id: meta
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          match = re.fullmatch(
+              r"([a-z][a-z0-9]*(?:-[a-z0-9]+)*)-v"
+              r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",
+              tag,
+          )
+          if not match:
+              raise SystemExit(f"非法插件发布 tag: {tag}")
+
+          plugin, major, minor, patch = match.groups()
+          version = f"{major}.{minor}.{patch}"
+          root = Path("plugins") / plugin
+          if not root.is_dir():
+              raise SystemExit(f"插件目录不存在: {root}")
+
+          for manifest in (root / "plugin.json", root / ".claude-plugin" / "plugin.json"):
+              data = json.loads(manifest.read_text(encoding="utf-8"))
+              if data.get("name") != plugin or data.get("version") != version:
+                  raise SystemExit(f"{manifest}: name/version 与 tag 不一致")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"plugin={plugin}\n")
+              out.write(f"version={version}\n")
+              out.write(f"tag={tag}\n")
+          PY
+
+      - name: Run plugin tests
+        shell: bash
+        run: |
+          PLUGIN="${{ steps.meta.outputs.plugin }}"
+          uv sync --locked --project "plugins/$PLUGIN"
+          uv run --locked --project "plugins/$PLUGIN" python -m pytest "plugins/$PLUGIN/tests/"
+
+      - name: Package plugin zip and checksum
+        shell: bash
+        run: |
+          PLUGIN="${{ steps.meta.outputs.plugin }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p bundle
+          python - <<'PY'
+          import hashlib, os, zipfile
+          from pathlib import Path
+
+          plugin = os.environ["PLUGIN"]
+          version = os.environ["VERSION"]
+          src = Path("plugins") / plugin
+          archive = Path("bundle") / f"{plugin}-v{version}.zip"
+          skip = {"__pycache__", ".pytest_cache", ".venv", ".mypy_cache", ".ruff_cache"}
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for path in sorted(src.rglob("*")):
+                  if path.is_file() and not any(part in skip for part in path.parts):
+                      zf.write(path, arcname=path.as_posix())
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          (Path("bundle") / f"{plugin}-v{version}.zip.sha256").write_text(
+              f"{digest}  {archive.name}\n", encoding="utf-8"
+          )
+          PY
+        env:
+          PLUGIN: ${{ steps.meta.outputs.plugin }}
+          VERSION: ${{ steps.meta.outputs.version }}
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-bundle
+          path: bundle/*
+
+  publish-release:
+    needs: validate-and-package
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-bundle
+          path: bundle
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN: ${{ needs.validate-and-package.outputs.plugin }}
+          VERSION: ${{ needs.validate-and-package.outputs.version }}
+          TAG: ${{ needs.validate-and-package.outputs.tag }}
+        shell: bash
+        run: |
+          gh release create "$TAG" \
+            "bundle/${PLUGIN}-v${VERSION}.zip" \
+            "bundle/${PLUGIN}-v${VERSION}.zip.sha256" \
+            --verify-tag \
+            --title "$PLUGIN $VERSION" \
+            --generate-notes
