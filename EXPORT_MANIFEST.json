@@ -449,8 +449,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_guard_stdlib.py",
-      "sha256": "a4f12c8a1befd61cb2480535fe10370a9ab40ff0adbda20ce55cb9426688fb53",
-      "size": 9595
+      "sha256": "aa0598031b41cbda7e7e117c2db27cd4c21851841f67b37274f005de704d69d2",
+      "size": 9689
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_handoff_schemas.py",
