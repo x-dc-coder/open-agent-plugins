@@ -82,6 +82,9 @@ def fake_binary(tmp_path: Path) -> Path:
         "emit({'type':'system','subtype':'init','session_id':'fake-session','model':'fake-model'})\n"
         "if mode == 'abort': sys.exit(1)\n"
         "if mode == 'timeout': time.sleep(30)\n"
+        "if mode == 'empty':\n"
+        "    emit({'type':'result','subtype':'success','is_error':False,'result':'','duration_ms':3})\n"
+        "    sys.exit(0)\n"
         "if mode == 'think':\n"
         "    for index in range(3):\n"
         "        emit({'type':'AgentThoughtChunk','chunk_type':'thinking','index':index})\n"
@@ -148,6 +151,32 @@ def test_dry_run_and_default_output_and_done_ok(tmp_path):
         assert "test-key-value" not in stderr_path.read_text(encoding="utf-8")
 
 
+def test_done_ok_writes_result_file_and_reports_extract_failure_honestly(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    ok = invoke(tmp_path, "--dir", str(tmp_path / "ok"), env=env)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    run = json.loads(ok.stdout)["data"]["run"]
+    assert run["state"] == "DONE_OK" and run["has_result"] is True
+    result_path = Path(run["result_path"])
+    assert result_path == tmp_path / "ok" / "task.result.md"
+    assert result_path.is_file()
+    report = result_path.read_text(encoding="utf-8")
+    assert "- State: DONE_OK" in report and "- Carrier: grok" in report
+    assert "FINAL" in report and "test-key-value" not in report
+    assert "result_extract_error" not in run
+
+    failed_env = {**env, "FAKE_MODE": "empty"}
+    failed = invoke(tmp_path, "--dir", str(tmp_path / "empty"), env=failed_env)
+    assert failed.returncode == 0, failed.stdout + failed.stderr
+    failed_run = json.loads(failed.stdout)["data"]["run"]
+    assert failed_run["state"] == "DONE_OK" and failed_run["has_result"] is True
+    assert failed_run["result_path"] is None
+    assert failed_run.get("result_extract_error")
+    assert not (tmp_path / "empty" / "task.result.md").exists()
+    failed_status = json.loads((tmp_path / "empty" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert failed_status["has_result"] is True and failed_status["result_path"] is None
+
+
 def test_run_emits_throttled_stderr_progress_and_respects_quiet(tmp_path):
     env = environment(tmp_path, fake_binary(tmp_path))
     loud = invoke(tmp_path, "--dir", str(tmp_path / "loud"), env=env)
@@ -201,6 +230,68 @@ def test_thinking_metrics_and_progress_line(tmp_path):
     assert status["thinking"]["segments"] == 1
     assert status["log_bytes"]["jsonl"] > 0
     assert "think=" in result.stderr and "/1c" in result.stderr
+
+
+@pytest.mark.parametrize("ratio", ["-0.1", "1.0", "1.5", "nan"])
+def test_soft_timeout_ratio_out_of_range_exits_two(tmp_path, ratio):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    result = invoke(tmp_path, "--dir", str(tmp_path / "out"), "--dry-run", "--soft-timeout-ratio", ratio, env=env)
+    assert result.returncode == 2, result.stdout + result.stderr
+
+
+def test_soft_timeout_defaults_and_model_timeout_fallback(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    result = invoke(tmp_path, "--dir", str(tmp_path / "out"), env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["timeout_seconds"] == 5
+    assert status["soft_timeout_ratio"] == 0.8
+    assert status["soft_timeout_warned"] is False
+    assert status["soft_timeout_at"] is None
+    assert status["soft_timeout_delivery"] == "sidecar+stderr+wait-alert"
+    assert "SOFT_TIMEOUT" not in result.stderr
+
+
+def test_soft_timeout_warns_once_without_killing_and_hard_timeout_exits_four(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "timeout"
+    result = invoke(
+        tmp_path,
+        "--dir", str(tmp_path / "out"),
+        "--timeout-seconds", "2",
+        "--soft-timeout-ratio", "0.5",
+        env=env,
+    )
+    assert result.returncode == 4, result.stdout + result.stderr
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["soft_timeout_warned"] is True
+    assert status["soft_timeout_at"]
+    datetime.fromisoformat(status["soft_timeout_at"])
+    assert status["soft_timeout_delivery"] == "sidecar+stderr+wait-alert"
+    assert status["timed_out"] is True and status["derived_state"] == "ABORTED_NO_RESULT"
+    assert status["exit_code"] == 4
+    assert result.stderr.count("SOFT_TIMEOUT") == 1
+    assert "live_request=unsupported" in result.stderr
+    assert "不支持运行中实时注入" in result.stderr
+    assert "已注入" not in result.stderr
+
+
+def test_soft_timeout_ratio_zero_disables_soft_threshold(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "timeout"
+    result = invoke(
+        tmp_path,
+        "--dir", str(tmp_path / "out"),
+        "--timeout-seconds", "1",
+        "--soft-timeout-ratio", "0",
+        env=env,
+    )
+    assert result.returncode == 4, result.stdout + result.stderr
+    status = json.loads((tmp_path / "out" / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["soft_timeout_warned"] is False
+    assert status["soft_timeout_at"] is None
+    assert status["soft_timeout_delivery"] == "disabled"
+    assert "SOFT_TIMEOUT" not in result.stderr
 
 
 def test_thinking_forever_still_times_out_and_keeps_heartbeat_separate(tmp_path):

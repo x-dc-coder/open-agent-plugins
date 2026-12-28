@@ -1,10 +1,6 @@
 ---
 name: subagent-dispatch
-description: >-
-  Model-first external orchestration with capability-tag routing and a standard-library
-  Python Core CLI across grok, claude, and step carriers. Use when dispatching external
-  models for collaborative design, coding, research, writing, or cross-review.
-  当用户需要通过 /subagent-dispatch 按能力选模型并跨载体协同设计、编码、调研、写作或交叉评审时使用。
+description: "Model-first external orchestration with capability-tag routing and a standard-library Python Core CLI across grok, claude, and step carriers. Use when dispatching external models for collaborative design, coding, research, writing, or cross-review. 当用户需要通过 /subagent-dispatch 按能力选模型并跨载体协同设计、编码、调研、写作或交叉评审时使用。"
 license: MIT
 compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, or step CLI on PATH for the selected model. No PowerShell runtime required.
 metadata:
@@ -24,7 +20,8 @@ metadata:
 2. 运行 `python -S <PLUGIN_ROOT>/lib/cli.py models --json` 查看本地绑定、UGW 可用性、能力标签与思考档位。按任务所需标签选择模型，不在正文临时硬编码模型 ID。
 3. 非平凡设计、调研与交叉评审至少选择两个异构模型并行；深网检索使用独立异步轨道。`direct` 模型依赖本机 Harness 鉴权，`ugw` 模型依赖 UGW profiles。
 4. 远端未绑定模型只能作为候选，不能直接派发。远端缺失或空能力字段回退到本地配置；离线查询显式使用 `--offline`。
-5. Loop Transformer 类模型（如 `glm-5.4`）可能长时间只输出 thinking；派发时设置显式 wall-clock `--timeout-seconds`，并用 `--thinking-stall-seconds` 限制连续 thinking 时长，避免仅依赖模型轮数上限。
+5. 尽量不手动收紧默认宽松超时：未传 `--timeout-seconds` 时沿用模型配置 `timeout_sec`（缺省 1800s）。Loop Transformer 类模型（如 `glm-5.4`）可能长时间只输出 thinking；优先依靠默认 `--soft-timeout-ratio 0.8` 的两段式超时观测长耗时（达 80% 软阈值仅写侧车 `soft_timeout_warned` / `soft_timeout_at`、向 stderr 输出 `SOFT_TIMEOUT` 告警并供 `wait` 提示，不终止进程；到硬上限才终止进程树并退出 4），必要时才用 `--thinking-stall-seconds` 限制连续 thinking 时长，避免仅依赖模型轮数上限。
+6. 诚实约束：`grok`、`claude`、`step` 三个载体当前均不支持运行中实时注入指令，软阈值只做观测量与告警，不会向子代理注入收尾指令；驱动基类仅预留 `supports_live_request = False` 与 `request_wrap_up()` 扩展点。
 
 示例：
 
@@ -44,7 +41,18 @@ python -S <PLUGIN_ROOT>/lib/cli.py doctor --json
 - Missing Capability Protocol：缺少工具或技能规范时立即输出 `NEEDS_CAPABILITY: <missing tool/skill and reason>` 并结束；
 - 高推理任务的停止条件：同一工具连续失败两次即停止重试，证据充分后立即收敛输出。
 
-每次 `run` 必须且只能声明 `--skill <name-or-path>` 或 `--no-skill`。技能支持显式 `SKILL.md` 路径、`plugin/skill-name` 与裸名；裸名歧义时改用路径。注入前强校验 frontmatter 与 `name:`，合并正文原子写入 `.work/<slug>.merged.prompt.md`。可用 `run --list-skills --json` 查看池。
+每次 `run` 必须声明至少一个 `--skill <name-or-path>` 或 `--no-skill`，且 `--skill` 与 `--no-skill` 不可同时传入。`--skill` 可重复传入多个，按传入顺序叠加注入正文；指向同一技能路径的重复写法只注入一次。不支持逗号分隔，多技能必须写作 `--skill A --skill B`，`--skill A,B` 会被当作单个技能名并因未找到而报错。技能支持显式 `SKILL.md` 路径、`plugin/skill-name` 与裸名；裸名歧义时改用路径。注入前强校验 frontmatter 与 `name:`，合并正文原子写入 `.work/<slug>.merged.prompt.md`。可用 `run --list-skills --json` 查看池。
+
+按需质量技能路由建议（先用 `run --list-skills --json` 核对宿主技能池，仅在已安装对应质量技能时注入）：
+
+- Mode B（B1/B2）编码或缺陷修复切片：可按需注入宿主的 TDD 类技能（如 `--skill <tdd-skill>`）；需要全程证据核验时叠加交付核验类技能（`--skill <tdd-skill> --skill <verify-skill>`）。
+- 结构性工程质量审查切片：需要执行只读静态体检器获取机器回执时优先使用 A2 并按需注入宿主的工程质量审查技能（`--skill <review-skill>`）；纯静态审查可用 A1（无 Shell 沙箱时标明机器体检未覆盖或由主会话先附回执）。
+- 纯调研、文档编写或常规 A1 架构评审：使用 `--no-skill` 或仅注入对应专项技能，不盲目注入编码/TDD 类技能。
+
+```powershell
+python -S <PLUGIN_ROOT>/lib/cli.py run --model <model-id> --mode A2 --slug <slug> `
+  --skill alpha --skill sample-plugin/beta --prompt-file <prompt.md> --json
+```
 
 ## 3. 统一派发
 
@@ -73,7 +81,7 @@ python -S <PLUGIN_ROOT>/lib/cli.py status --dir <run-dir> --names <slug> --json
 python -S <PLUGIN_ROOT>/lib/cli.py extract --dir <run-dir> --slug <slug> --json
 ```
 
-`wait` 返回 `ALL_TERMINAL`（0）、`PARTIAL_ANOMALY`（3）或 `TIMEOUT`（4）。活跃状态为 `STARTING`、`RUNNING`、`STALLED`、`THINKING_RUNAWAY`；`DONE_OK` 之外均需处理。无 result 时 extract 可回退最后 assistant 文本并标 `INCOMPLETE_ASSISTANT_FALLBACK`，该结果不能作为完成凭据。B2 合并与 worktree 清理由主会话执行。
+`wait` 返回 `ALL_TERMINAL`（0）、`PARTIAL_ANOMALY`（3）或 `TIMEOUT`（4）。活跃状态为 `STARTING`、`RUNNING`、`STALLED`、`THINKING_RUNAWAY`；`DONE_OK` 之外均需处理。`SOFT_TIMEOUT` 为高水位告警：活跃任务携带时 `wait` 返回 `PARTIAL_ANOMALY`，已终态 `DONE_OK` 仍返回 `ALL_TERMINAL`（0）并在 `alerts` 中保留 `SOFT_TIMEOUT` 证据。无 result 时 extract 可回退最后 assistant 文本并标 `INCOMPLETE_ASSISTANT_FALLBACK`，该结果不能作为完成凭据。B2 合并与 worktree 清理由主会话执行。
 
 ## 5. 分级验收与红蓝对抗
 
@@ -91,6 +99,6 @@ Verifier Quick-Check Gate：只读、≤3 分钟、≤5 个文件或一条快速
 
 - `MAX_TURNS_REACHED` / `PROMPT_ACK_TIMEOUT`：优先用侧车 SessionId 续跑；不足则缩小任务重新派发。
 - `THINKING_RUNAWAY`：先保留侧车与日志证据，降低 `--reasoning-effort` 后用 `--resume` 续跑；仍不收敛则切换异构模型，并显式收紧 `--timeout-seconds` / `--thinking-stall-seconds`。
-- `ABORTED_NO_RESULT` / `DONE_ERR` / `STALLED` / `MISSING`：先核对 stderr 与状态，再更换异构模型交叉诊断。
+- `ABORTED_NO_RESULT` / `DONE_ERR` / `STALLED` / `MISSING`：先核对 stderr 与状态（用侧车 `soft_timeout_warned` / `soft_timeout_at` 区分是否曾达软阈值），再更换异构模型交叉诊断。
 - 同一问题连续失败两次：记录 `failure_handoff_brief`，仅保留已验证事实、排除假设与未解决矛盾。
 - 未解决重大分歧或高风险决策：请求用户批准仲裁，仍无法收敛时升级 L3 人工/web 旗舰模型评审。

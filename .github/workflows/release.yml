@@ -34,6 +34,11 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@v6
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Validate tag and plugin versions
         id: meta
         shell: bash
@@ -64,6 +69,13 @@ jobs:
               if data.get("name") != plugin or data.get("version") != version:
                   raise SystemExit(f"{manifest}: name/version 与 tag 不一致")
 
+          verdor_manifest = root / "manifest.json"
+          if not verdor_manifest.is_file():
+              raise SystemExit(f"缺少 Verdor 原生清单: {verdor_manifest}")
+          verdor_data = json.loads(verdor_manifest.read_text(encoding="utf-8"))
+          if verdor_data.get("id") != plugin or verdor_data.get("version") != version:
+              raise SystemExit(f"{verdor_manifest}: id/version 与 tag 不一致")
+
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"plugin={plugin}\n")
               out.write(f"version={version}\n")
@@ -76,6 +88,9 @@ jobs:
           PLUGIN="${{ steps.meta.outputs.plugin }}"
           uv sync --locked --project "plugins/$PLUGIN"
           uv run --locked --project "plugins/$PLUGIN" python -m pytest "plugins/$PLUGIN/tests/"
+          if [ -f "plugins/$PLUGIN/tests/test_hooks.mjs" ]; then
+            node --test "plugins/$PLUGIN/tests/test_hooks.mjs"
+          fi
 
       - name: Package plugin zip and checksum
         shell: bash
@@ -95,7 +110,7 @@ jobs:
           with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
               for path in sorted(src.rglob("*")):
                   if path.is_file() and not any(part in skip for part in path.parts):
-                      zf.write(path, arcname=path.as_posix())
+                      zf.write(path, arcname=path.relative_to(src).as_posix())
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
           (Path("bundle") / f"{plugin}-v{version}.zip.sha256").write_text(
               f"{digest}  {archive.name}\n", encoding="utf-8"

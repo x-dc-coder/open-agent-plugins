@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | `models` | `--offline`、`--capability`、`--tag`、`--harness`、`--available-only` | 合并本地与 UGW profiles |
 | `doctor` | 无 | 只读检查配置、UGW、绑定 Harness 与 `auth_check` |
-| `run` | `--model`、`--mode`、`--slug`、`--dir`、`--skill` / `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
+| `run` | `--model`、`--mode`、`--slug`、`--dir`、`--skill`（可重复）/ `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--soft-timeout-ratio`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
 | `plan` | `--model`、可选 `--carrier`、模式与 prompt 参数 | 构建纯数据 ExecutionPlan；有配置时按模型推导 Harness |
 | `extract` | `--jsonl` 或 `--dir` + `--slug`、`--out` | 写 Markdown 元数据与最终结果 |
 | `status` | `--dir`、`--names`、`--stall-seconds`、thinking/日志阈值 | 只读状态快照 |
@@ -31,6 +31,13 @@
 | `guard` | 可选 `--event`、兼容 `--json` | stdin 读取规范化 Hook 请求，输出裸决策 |
 
 `run --list-skills --json` 仅列出技能池。模式为 `A1`、`A2`、`B1`、`B2`、`ResumeA1`、`ResumeB`；恢复模式要求 `--resume`。
+
+`--skill` 支持重复传入多个值，按传入顺序依次解析并拼接注入到 `.work/<slug>.merged.prompt.md`；多个写法解析到同一技能路径时按路径去重，仅注入一次。不支持逗号分隔：`--skill A,B` 会被解析为单个名为 `A,B` 的技能并通常报未找到（退出码 2）。`--skill` 与 `--no-skill` 必须二选一，同时传入返回退出码 2。
+
+```powershell
+python -S <PLUGIN_ROOT>/lib/cli.py run --model <model-id> --mode A2 --slug <slug> `
+  --skill alpha --skill sample-plugin/beta --prompt-file <prompt.md> --json
+```
 
 默认产物为 `<cwd>/skills-output/subagent-dispatch/subagent-dispatch/<YYYYMMDD-HHMMSS>/`。侧车为 `<slug>.jsonl.status.json`，原始流为 `<slug>.jsonl`，stderr 为 `<slug>.jsonl.stderr.log`，结果为 `<slug>.result.md`，合并 prompt 为 `.work/<slug>.merged.prompt.md`。
 
@@ -49,6 +56,18 @@
 新侧车包含 `last_heartbeat_at`（任意 stdout 行到达时间）与 `last_progress_at`（仅有效语义进展刷新）。`status.idle_seconds` 按 `last_progress_at` 计算，`heartbeat_idle_seconds` 按 JSONL/debug mtime 与 `last_heartbeat_at` 的最大值计算；纯 thinking 或未知心跳不会重置进展 idle。旧侧车没有 `last_heartbeat_at`，继续沿用历史 `max(all activity)` 行为。
 
 侧车 `thinking` 记录当前/最大/累计 thinking 时长与 chunk 数、分段数和 `since_at`；`log_bytes` 分别记录 JSONL 与 stderr 字节数。`status` / `wait` 返回 `alerts`、`thinking`、`log_bytes`、`runtime_seconds`，新侧车还返回 `heartbeat_idle_seconds`。其中 `alerts` 中的 `THINKING_RUNAWAY` 为高水位标记（一旦单段跨过阈值，后续恢复进展仍保留以留存证据，而活跃态 `state` 仅在当前段超限且心跳未停滞时报告 `THINKING_RUNAWAY`）。`run` 进度行追加 `think=<秒>s/<chunk>c`，`--quiet` 仍完全关闭进度行。wall-clock `--timeout-seconds` 始终优先生效，超时退出 4 并写 `ABORTED_NO_RESULT`。
+
+## 两段式超时（80% 软阈值告警）
+
+`run` 接受 `--soft-timeout-ratio`（默认 `0.8`，必须满足 `0 <= x < 1`，`0` 表示禁用；越界或 `nan` 返回退出码 2）。未传 `--timeout-seconds` 时沿用模型配置 `timeout_sec`（缺省 1800）。
+
+侧车新增字段：`timeout_seconds`、`soft_timeout_ratio`、`soft_timeout_warned`（默认 `false`）、`soft_timeout_at`（默认 `null`，UTC ISO 时间戳）、`soft_timeout_delivery`（启用时为 `sidecar+stderr+wait-alert`，禁用时为 `disabled`）。
+
+软阈值在轮询循环中与 thinking 阈值检测正交执行：当 `soft_timeout_ratio > 0`、子进程仍在运行、尚未收到 result 且 `elapsed >= timeout_seconds * soft_timeout_ratio` 时，仅一次性置 `soft_timeout_warned=true` 并记录 `soft_timeout_at`，立即刷新侧车；非 `--quiet` 时向 stderr 输出含 `SOFT_TIMEOUT` 的进度告警行。软阈值不终止进程、不重复触发；只有到达硬上限才终止进程树并写 `ABORTED_NO_RESULT` / `timed_out=true`，退出 4，同时保留 `soft_timeout_*` 字段以区分是否曾触发软阈值。
+
+诚实约束：当前 `grok`、`claude`、`step` 三个载体的 `CarrierDriver.supports_live_request` 均为 `false`，不支持运行中实时注入指令；软阈值仅做侧车记录、stderr 告警与 `status` / `wait` 的 `SOFT_TIMEOUT` 告警，不会向子代理注入任何指令。驱动基类预留 `request_wrap_up()` 扩展点供后续支持实时注入的载体实现。
+
+`alerts` 中的 `SOFT_TIMEOUT` 为高水位证据留存标记：活跃任务携带该告警时 `wait` 返回 `PARTIAL_ANOMALY`（3）；任务已终态 `DONE_OK` 时 `wait` 仍返回 `ALL_TERMINAL`（0），并在结果任务行的 `alerts` 中保留 `SOFT_TIMEOUT`。
 
 ## 配置 Schema
 

@@ -1,11 +1,6 @@
 ---
 name: diagram
-description: >-
-  图表生成统一入口：根据 SQL DDL 或 JSON 输入生成单表 ER 图（Chen 风格）、功能模块图（树形）、
-  UML 时序图（Mermaid 渲染）与用例图（Actor-UseCase），产物统一输出到 skills-output/drawing
-  产物树。Use when generating ER diagrams, module diagrams, sequence diagrams, or use case
-  diagrams for academic papers. 当用户需要生成 ER 图/实体关系图、功能模块图/模块结构图、
-  时序图/顺序图、用例图时使用。仅覆盖 ER、模块、时序、用例四类图表。
+description: "图表生成统一入口：根据 SQL DDL 或 JSON 输入生成单表 ER 图（Chen 风格）、功能模块图（树形）、 UML 时序图（Mermaid 渲染）与用例图（Actor-UseCase），产物统一输出到 skills-output/drawing 产物树。Use when generating ER diagrams, module diagrams, sequence diagrams, or use case diagrams for academic papers. 当用户需要生成 ER 图/实体关系图、功能模块图/模块结构图、 时序图/顺序图、用例图时使用。仅覆盖 ER、模块、时序、用例四类图表。"
 license: MIT
 compatibility: Requires Python >= 3.11 via uv; sequence diagram rendering requires the external mmdc command.
 metadata:

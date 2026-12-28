@@ -45,6 +45,14 @@ def _nonnegative(value: str) -> float:
     return number
 
 
+def _soft_timeout_ratio(value: str) -> float:
+    number = float(value)
+    # NaN 与无穷大同样落在区间判断之外，统一按越界处理。
+    if not (0 <= number < 1):
+        raise argparse.ArgumentTypeError("必须满足 0 <= x < 1（0 表示禁用软阈值）")
+    return number
+
+
 def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="stdout 输出单一 JSON 信封")
 
@@ -81,7 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--mode", default="", choices=("A1", "A2", "B1", "B2", "ResumeA1", "ResumeB"))
     run.add_argument("--dir", default="")
     run.add_argument("--slug", default="")
-    run.add_argument("--skill", action="append", default=[])
+    run.add_argument(
+        "--skill",
+        action="append",
+        default=[],
+        metavar="NAME_OR_PATH",
+        help="显式技能（SKILL.md 路径、plugin/skill-name 或裸名）；可重复传入多个 --skill 按传入顺序叠加，"
+        "指向同一路径的重复技能只注入一次；不支持逗号分隔，如 --skill A,B 必须写成 --skill A --skill B",
+    )
     run.add_argument("--no-skill", action="store_true")
     run.add_argument("--list-skills", action="store_true")
     run.add_argument("--dry-run", action="store_true")
@@ -94,6 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--resume", default="")
     run.add_argument("--json-schema", default="")
     run.add_argument("--timeout-seconds", type=int)
+    run.add_argument("--soft-timeout-ratio", type=_soft_timeout_ratio, default=0.8,
+                     help="软超时阈值比例（0 <= x < 1，默认 0.8；0 表示禁用；仅告警不终止进程）")
     _thinking_arguments(run)
     run.add_argument("--env", action="append", default=[])
     run.add_argument("--quiet", action="store_true", help="关闭向 stderr 输出低频进度摘要")

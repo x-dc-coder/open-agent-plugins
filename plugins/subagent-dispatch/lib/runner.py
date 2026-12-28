@@ -14,6 +14,7 @@ from typing import Any
 
 from lib.config import Config, load_config
 from lib.drivers import DependencyError, DriverError, ExecutionPlan, command_line, get_driver, resolve_executable
+from lib.extract import extract
 from lib.monitor import process_alive
 from lib.redact import redact_text
 from lib.skills import atomic_write_text, merge_skills_into_prompt, resolve_skills
@@ -192,6 +193,12 @@ def _dirty(cwd: Path) -> bool:
 
 
 def run(args) -> tuple[dict[str, Any], int]:
+    try:
+        soft_timeout_ratio = float(getattr(args, "soft_timeout_ratio", 0.8))
+    except (TypeError, ValueError) as exc:
+        raise RunnerError("--soft-timeout-ratio 必须是数值") from exc
+    if not (0 <= soft_timeout_ratio < 1):
+        raise RunnerError("--soft-timeout-ratio 必须满足 0 <= x < 1（0 表示禁用软阈值）")
     cfg = load_config()
     if bool(args.skill) == bool(args.no_skill):
         message = "--skill 与 --no-skill 必须且只能传一个"
@@ -274,6 +281,9 @@ def run(args) -> tuple[dict[str, Any], int]:
         "jsonl_path": str(jsonl_path), "status_path": str(status_path), "stderr_path": str(stderr_path),
         "worktree_path": None, "thinking": _empty_thinking(),
         "log_bytes": {"jsonl": 0, "stderr": 0},
+        "timeout_seconds": timeout, "soft_timeout_ratio": soft_timeout_ratio,
+        "soft_timeout_warned": False, "soft_timeout_at": None,
+        "soft_timeout_delivery": "sidecar+stderr+wait-alert" if soft_timeout_ratio > 0 else "disabled",
     }
     write_status(status_path, status, cfg.secrets)
     if not quiet:
@@ -406,6 +416,29 @@ def run(args) -> tuple[dict[str, Any], int]:
                 _terminate(process)
                 break
             with lock:
+                soft_threshold_seconds = timeout * soft_timeout_ratio
+                if (
+                    soft_timeout_ratio > 0
+                    and not status.get("soft_timeout_warned")
+                    and not status.get("has_result")
+                    and process.poll() is None
+                    and time.monotonic() - started >= soft_threshold_seconds
+                ):
+                    status["soft_timeout_warned"] = True
+                    status["soft_timeout_at"] = _now()
+                    live_result: bool | None = None
+                    if getattr(driver, "supports_live_request", False):
+                        try:
+                            live_result = bool(driver.request_wrap_up(plan, status))
+                        except Exception:
+                            # 扩展点故障视为未送达，继续监控子进程直至硬上限。
+                            live_result = False
+                    last_write[0] = time.monotonic()
+                    write_status(status_path, status, cfg.secrets)
+                    if not quiet:
+                        _emit_soft_timeout(args.slug, status, started, cfg.secrets,
+                                           timeout=timeout, threshold=soft_threshold_seconds,
+                                           live_result=live_result)
                 thinking = status["thinking"]
                 if not thinking.get("since_at"):
                     thinking_limit_written[0] = False
@@ -475,12 +508,28 @@ def run(args) -> tuple[dict[str, Any], int]:
     else:
         code = 3
     final["exit_code"] = code
+    result_path: str | None = None
+    result_extract_error: str | None = None
+    if final["derived_state"] == "DONE_OK" and final.get("has_result"):
+        destination = directory / f"{args.slug}.result.md"
+        try:
+            extracted = extract(jsonl_path=jsonl_path, out=destination)
+            result_path = str(extracted["result_path"])
+        except Exception as exc:
+            # 提取或落盘失败时如实降级，不谎报结果已写入磁盘。
+            result_path = None
+            result_extract_error = redact_text(str(exc), cfg.secrets)
+    final["result_path"] = result_path
+    if result_extract_error is not None:
+        final["result_extract_error"] = result_extract_error
     write_status(status_path, final, cfg.secrets)
     if not quiet:
         _emit_progress(args.slug, final, started, cfg.secrets, state=final["derived_state"])
     summary = {key: final.get(key) for key in ("run_id", "carrier", "model_id", "model", "state", "exit_code", "duration_ms", "session_id", "has_result", "is_error", "result_path", "status_path", "jsonl_path", "worktree_path")}
     summary["state"] = final["derived_state"]
-    summary["result_path"] = str(directory / f"{args.slug}.result.md")
+    summary["result_path"] = result_path
+    if result_extract_error is not None:
+        summary["result_extract_error"] = result_extract_error
     _history(_safe(final, cfg.secrets))
     return {"run": summary, "status": final}, code
 
@@ -500,6 +549,31 @@ def _worktree_is_clean(path: Path) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return probe.returncode == 0 and (probe.stdout or "").strip() == ""
+
+
+def _emit_soft_timeout(
+    slug: str,
+    status: dict[str, Any],
+    started: float,
+    secrets: tuple[str, ...],
+    *,
+    timeout: float,
+    threshold: float,
+    live_result: bool | None,
+) -> None:
+    elapsed = max(0, int(time.monotonic() - started))
+    if live_result is None:
+        delivery = "live_request=unsupported note=当前载体不支持运行中实时注入，未向子代理注入任何指令，进程继续运行"
+    elif live_result:
+        delivery = "live_request=sent note=已请求子代理收尾，进程继续运行"
+    else:
+        delivery = "live_request=rejected note=实时收尾请求未送达，未向子代理注入任何指令，进程继续运行"
+    line = (
+        f"[subagent-dispatch] {slug} SOFT_TIMEOUT elapsed={elapsed}s "
+        f"threshold={threshold:g}s timeout={timeout:g}s at={status.get('soft_timeout_at')} "
+        f"{delivery}"
+    )
+    print(redact_text(line, secrets), file=sys.stderr, flush=True)
 
 
 def _emit_progress(slug: str, status: dict[str, Any], started: float, secrets: tuple[str, ...], *, state: str | None = None) -> None:

@@ -36,6 +36,10 @@ def discover_skill_files(cwd: str | Path, *, extra_roots: Iterable[str | Path] =
     for plugin_parent in (home / ".grok" / "installed-plugins", home / ".grok" / "plugins", home / ".claude" / "plugins"):
         if plugin_parent.is_dir():
             roots.extend(manifest.parent / "skills" for manifest in plugin_parent.rglob("plugin.json"))
+    for host in (".agents", ".claude"):
+        project_plugins = cwd_path / host / "plugins"
+        if project_plugins.is_dir():
+            roots.extend(entry / "skills" for entry in project_plugins.iterdir() if entry.is_dir())
     found: dict[str, Path] = {}
     for root in roots:
         candidate = root / "SKILL.md" if root.name == "SKILL.md" else None

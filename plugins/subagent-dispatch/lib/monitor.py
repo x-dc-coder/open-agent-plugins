@@ -280,6 +280,9 @@ def status_one(
         state in ACTIVE_STATES and not exited and heartbeat_ok and thinking_max_seconds >= thinking_stall_seconds
     ):
         alerts.append("THINKING_RUNAWAY")
+    # 高水位证据留存：软超时只告警不杀进程，终态后仍保留该标记供区分一次告警与硬超时。
+    if status and status.get("soft_timeout_warned"):
+        alerts.append("SOFT_TIMEOUT")
     if sum(log_bytes.values()) > log_bytes_limit:
         alerts.append("LOG_BLOAT")
     if runtime_seconds >= _LONG_RUNTIME_SECONDS:
@@ -293,7 +296,8 @@ def status_one(
         "name": name,
         "state": state,
         "terminal": state in TERMINAL_STATES,
-        "anomaly": state in ANOMALY_STATES or "THINKING_RUNAWAY" in alerts or "LOG_BLOAT" in alerts,
+        "anomaly": state in ANOMALY_STATES or "THINKING_RUNAWAY" in alerts
+        or "SOFT_TIMEOUT" in alerts or "LOG_BLOAT" in alerts,
         "idle_seconds": idle,
         "alerts": alerts,
         "jsonl_bytes": jsonl_stat.st_size if jsonl_stat else 0,

@@ -229,6 +229,12 @@ class CarrierDriver:
     name: str = ""
     supports_native_worktree: bool = False
     supports_max_turns: bool = False
+    # 当前 grok / claude / step 均无运行中实时注入通道；后续载体接入时再覆写。
+    supports_live_request: bool = False
+
+    def request_wrap_up(self, plan: ExecutionPlan, status: dict[str, Any] | None = None) -> bool:
+        """尝试向运行中的子进程发送收尾请求；不支持实时注入时保持无副作用并返回 False。"""
+        return False
 
     @staticmethod
     def _assistant_event(payload: dict[str, Any], out: dict[str, Any], *, pi_like: bool = False) -> None:

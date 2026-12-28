@@ -233,6 +233,14 @@ def test_step_rejects_credential_env(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize("carrier", ["grok", "claude", "step"])
+def test_carriers_honestly_report_no_live_request_support(tmp_path: Path, carrier: str) -> None:
+    driver = get_driver(carrier)
+    plan = _make_plan(tmp_path, carrier=carrier, mode="A1", slug=f"live-{carrier}", model="m")
+    assert driver.supports_live_request is False
+    assert driver.request_wrap_up(plan, {}) is False
+
+
 def test_step_unknown_event_stream_needs_verifier(tmp_path: Path) -> None:
     jsonl = tmp_path / "step-partial.jsonl"
     jsonl.write_text('{"type":"turn_start","sessionId":"st-1"}\n', encoding="utf-8")

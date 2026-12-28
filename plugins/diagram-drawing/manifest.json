@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "diagram-drawing",
+  "displayName": "Diagram Drawing",
+  "version": "1.0.0",
+  "description": "Generate and validate ER, module, sequence, and use case diagrams.",
+  "runtime": {
+    "kind": "assets"
+  },
+  "skillDirs": [
+    "skills"
+  ],
+  "abilities": {}
+}

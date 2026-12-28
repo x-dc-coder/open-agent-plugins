@@ -25,6 +25,14 @@ claude plugin install subagent-dispatch
 
 在 Antigravity 插件设置中添加本仓库作为插件源（入口为 `.agents/plugins.json`），按名称安装 `diagram-drawing` 与 `subagent-dispatch`。
 
+### Verdor
+
+本仓库每个插件根目录均提供 Verdor 原生最小 `manifest.json`（`schemaVersion: 1`，`runtime: {"kind": "assets"}`，`skillDirs: ["skills"]`）：
+
+- **市场源方式**：在 Verdor 设置的市场源中添加本仓库 `https://github.com/x-dc-coder/open-agent-plugins`（类型 `agent_marketplace_git`），按需安装 `diagram-drawing` 与 `subagent-dispatch`。
+- **离线扁平包方式**：在 GitHub Releases 下载 `<plugin>-v<version>.zip` 与 `.sha256` 校验文件，确认哈希一致后直接解压到 `~/.verdor/daemon/plugins/<plugin>/`（归档根目录即包含 `manifest.json`），随后在 Verdor 插件列表刷新并完成信任授权。
+- **说明**：`hooks/hooks.json` 在 Verdor 中属于 `native_only` 组件，仅在底层挂载原生 Hook 引擎且经授权时触发；在内置或非原生 Hook 引擎下仍可直接通过技能与 Core CLI 完整使用。
+
 ### 离线 zip 下载
 
 1. 在仓库 GitHub Releases 页面下载对应插件的 `<plugin>-v<version>.zip` 与 `.sha256` 校验文件。

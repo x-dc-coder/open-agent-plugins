@@ -5,7 +5,7 @@
   "author": {
     "name": "x-dc"
   },
-  "homepage": "https://github.com/example/agent-plugins-public",
-  "repository": "https://github.com/example/agent-plugins-public.git",
+  "homepage": "https://github.com/x-dc-coder/open-agent-plugins",
+  "repository": "https://github.com/x-dc-coder/open-agent-plugins.git",
   "hooks": "./hooks/hooks.json"
 }

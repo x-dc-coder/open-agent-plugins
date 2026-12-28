@@ -213,3 +213,43 @@ def test_wait_returns_partial_anomaly_for_runaway(tmp_path: Path) -> None:
     assert code == 3
     assert payload["exit_reason"] == "PARTIAL_ANOMALY"
     assert payload["anomalies"] == ["runaway"]
+
+
+def test_active_soft_timeout_alert_is_anomaly_and_wait_reports_partial(tmp_path: Path) -> None:
+    now = time.time()
+    write_status(
+        tmp_path,
+        "soft",
+        last_progress_at=_iso_ago(now, 1),
+        last_heartbeat_at=_iso_ago(now, 1),
+        soft_timeout_warned=True,
+        soft_timeout_at=_iso_ago(now, 5),
+    )
+    os.utime(tmp_path / "soft.jsonl", (now - 1, now - 1))
+    row = status_one(tmp_path, "soft", 180, now)
+    assert row["state"] == "RUNNING"
+    assert "SOFT_TIMEOUT" in row["alerts"]
+    assert row["anomaly"] is True
+    payload, code = wait_for_tasks(tmp_path, "soft", max_wait_seconds=0)
+    assert code == 3
+    assert payload["exit_reason"] == "PARTIAL_ANOMALY"
+    assert "SOFT_TIMEOUT" in payload["tasks"][0]["alerts"]
+
+
+def test_terminal_done_ok_with_historical_soft_timeout_still_all_terminal(tmp_path: Path) -> None:
+    write_status(
+        tmp_path,
+        "done",
+        has_result=True,
+        exited=True,
+        soft_timeout_warned=True,
+        soft_timeout_at="2026-01-01T00:00:00+00:00",
+    )
+    row = status_one(tmp_path, "done")
+    assert row["state"] == "DONE_OK"
+    assert "SOFT_TIMEOUT" in row["alerts"]
+    payload, code = wait_for_tasks(tmp_path, "done", max_wait_seconds=0, tail_lines=0)
+    assert code == 0
+    assert payload["exit_reason"] == "ALL_TERMINAL"
+    assert payload["remaining_active"] == []
+    assert payload["tasks"][0]["alerts"] == ["SOFT_TIMEOUT"]
