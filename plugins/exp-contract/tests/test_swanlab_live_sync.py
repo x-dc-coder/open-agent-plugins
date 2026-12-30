@@ -20,6 +20,8 @@ from exp_contract.guards import PreconditionError
 def _provider(tmp_path, value="runtime-test-key"):
     secret_file = tmp_path / "secrets.env"
     secret_file.write_text("SWANLAB_API_KEY=" + value + "\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(secret_file, 0o600)
     return env_mod.SecretProvider(
         use_keyring=False,
         environ={"EXP_CONTRACT_SECRETS_FILE": str(secret_file)},
@@ -130,6 +132,8 @@ def test_swanlab_login_under_isolated_home_authenticates(tmp_path, monkeypatch):
 def test_secret_provider_priority_and_host_propagation(tmp_path, monkeypatch):
     secrets_file = tmp_path / "secrets.env"
     secrets_file.write_text("SWANLAB_API_KEY=file-test-value\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(secrets_file, 0o600)
     provider = env_mod.SecretProvider(
         environ={"EXP_CONTRACT_SECRETS_FILE": str(secrets_file), "SWANLAB_API_KEY": "env-test-value"},
         use_keyring=True,

@@ -669,8 +669,8 @@
     },
     {
       "path": "plugins/exp-contract/tests/test_canonical_and_env.py",
-      "sha256": "eb59ca42593bbb72e7cbb3f10b40520035a8a91c9f5a7a16bd5e836f974f843d",
-      "size": 20383
+      "sha256": "6e54a5a034855357e987fff72af9da49f8553d6343794f60131dee4286f8bca6",
+      "size": 20513
     },
     {
       "path": "plugins/exp-contract/tests/test_core_regressions.py",
@@ -724,8 +724,8 @@
     },
     {
       "path": "plugins/exp-contract/tests/test_swanlab_live_sync.py",
-      "sha256": "9c3856d15c91da357cdaa670672e765c8f724cee94717647b07887656f01b192",
-      "size": 22214
+      "sha256": "4cc63460eced7121f4707e2f212061a7f5bdf3b1700d670e67aca5aa35776002",
+      "size": 22343
     },
     {
       "path": "plugins/exp-contract/uv.lock",

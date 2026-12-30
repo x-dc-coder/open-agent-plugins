@@ -326,6 +326,8 @@ def test_env_profile_records_secret_presence(collected_profile, environment_sche
     context = collected_profile
     secrets_file = context.tmp_path / "with-secret.env"
     secrets_file.write_text(f"SWANLAB_API_KEY={context.secret_value}\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(secrets_file, 0o600)
     provider_with_secret = env_mod.SecretProvider(
         use_keyring=False,
         environ={"EXP_CONTRACT_SECRETS_FILE": str(secrets_file)},
@@ -444,6 +446,8 @@ def secrets_provider(tmp_path):
         f"# local secrets\n{key_name}={secret_value}\nOTHER_KEY='quoted-value'\n",
         encoding="utf-8",
     )
+    if os.name == "posix":
+        os.chmod(secrets_file, 0o600)
     provider = env_mod.SecretProvider(
         use_keyring=False, environ={"EXP_CONTRACT_SECRETS_FILE": str(secrets_file)}
     )
