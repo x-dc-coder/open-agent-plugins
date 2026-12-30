@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "exp-contract",
+  "displayName": "Exp Contract",
+  "version": "0.2.0",
+  "description": "科研实验契约与跨机治理插件：预注册冻结、运行台账、权威快照、SwanLab 在线实时流与自动门禁单步同步。",
+  "runtime": {
+    "kind": "assets"
+  },
+  "skillDirs": [
+    "skills"
+  ],
+  "abilities": {}
+}

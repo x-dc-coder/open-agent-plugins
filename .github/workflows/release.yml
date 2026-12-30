@@ -109,7 +109,9 @@ jobs:
           skip = {"__pycache__", ".pytest_cache", ".venv", ".mypy_cache", ".ruff_cache"}
           with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
               for path in sorted(src.rglob("*")):
-                  if path.is_file() and not any(part in skip for part in path.parts):
+                  if path.is_file() and not any(
+                      part in skip or part.endswith(".egg-info") for part in path.parts
+                  ):
                       zf.write(path, arcname=path.relative_to(src).as_posix())
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
           (Path("bundle") / f"{plugin}-v{version}.zip.sha256").write_text(

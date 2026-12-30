@@ -1,0 +1,48 @@
+{
+  "hooks-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node hooks/adapters/antigravity.mjs",
+        "timeout": 5
+      }
+    ]
+  },
+  "hooks-pre-tool-use": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/adapters/antigravity.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "hooks-post-tool-use": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/adapters/antigravity.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "hooks-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/adapters/antigravity.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

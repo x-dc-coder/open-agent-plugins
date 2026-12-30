@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "timeout_ms": 1500,
+  "cli": {
+    "module": "lib.exp_contract.hook_guard",
+    "subcommand": "guard",
+    "timeout_ms": 1500,
+    "env": [
+      "EXP_NODE_ID",
+      "EXP_CONTRACT_ROOT"
+    ]
+  },
+  "events": [
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop"
+  ]
+}

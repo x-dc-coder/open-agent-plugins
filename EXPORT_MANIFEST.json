@@ -9,8 +9,8 @@
     },
     {
       "path": ".claude-plugin/marketplace.json",
-      "sha256": "c081d26796964ed06bb3eb92329520681331d1d15d2b8ae3ee3b4c6e46bbb25f",
-      "size": 1498
+      "sha256": "d3c249181bcb8d784b7b6a7150007c502d938fe88f07b42b83010945760c4d89",
+      "size": 1830
     },
     {
       "path": "plugins/dev-quality/.claude-plugin/plugin.json",
@@ -436,6 +436,301 @@
       "path": "plugins/diagram-drawing/uv.lock",
       "sha256": "2ab4ec0deb293446cb5ccedc3be5a9976a67f537ce132f2181b0452fcba02e23",
       "size": 31978
+    },
+    {
+      "path": "plugins/exp-contract/.claude-plugin/plugin.json",
+      "sha256": "d4c001a7e69045ad6964ec616e992bda2bb9395034918853c937fb3cf7888ed1",
+      "size": 461
+    },
+    {
+      "path": "plugins/exp-contract/CHANGELOG.md",
+      "sha256": "b8e93623d3a96ce226c71abbae293f527463217092a6590c227ff8bb93322c21",
+      "size": 7852
+    },
+    {
+      "path": "plugins/exp-contract/LICENSE",
+      "sha256": "e60ec5ed55c3bb321652297db8479c282345507f5faa278c22f2902aca69b2f4",
+      "size": 1082
+    },
+    {
+      "path": "plugins/exp-contract/README.md",
+      "sha256": "a104070e05e5d4fc88595c094c8afde98a1c751b435b0259ac4cbc81f4239c6a",
+      "size": 6599
+    },
+    {
+      "path": "plugins/exp-contract/THIRD_PARTY_NOTICES.md",
+      "sha256": "730567d42125e1317279fc81d15ba27d0ab8aee61df2b7479080cd20115ffe61",
+      "size": 1467
+    },
+    {
+      "path": "plugins/exp-contract/hooks.json",
+      "sha256": "ad28c75b825f9a65fcb9c95771ab7292f6e33af4f9790e970a070ce79f4fc43b",
+      "size": 950
+    },
+    {
+      "path": "plugins/exp-contract/hooks.yaml",
+      "sha256": "930672743bab1680a32738f6f3997e27542178be7c759e19fa1917186ae9a8bf",
+      "size": 552
+    },
+    {
+      "path": "plugins/exp-contract/hooks/adapters/antigravity.mjs",
+      "sha256": "db717810f1a7d2c36258870e2ab06582956eec65596c520908e5816e876f659e",
+      "size": 3446
+    },
+    {
+      "path": "plugins/exp-contract/hooks/adapters/claude-code.mjs",
+      "sha256": "9825c0f09e2fa2457dde6e6ccbc1a8e0c7dc154c16cf718d14c93dfba6ecb71f",
+      "size": 2545
+    },
+    {
+      "path": "plugins/exp-contract/hooks/adapters/claude-or-grok.mjs",
+      "sha256": "867002438a8f720ce724d3d14a8530b0eda07d51ca24a24fe8f1f64c0442e8e7",
+      "size": 2341
+    },
+    {
+      "path": "plugins/exp-contract/hooks/adapters/grok.mjs",
+      "sha256": "31bb604bc0f8eb2c1c36eb00bc28c0e124b4fafeae0c41eb13fdccfce7036ac9",
+      "size": 3849
+    },
+    {
+      "path": "plugins/exp-contract/hooks/core/normalize.mjs",
+      "sha256": "c059d3a6ee7119cdf25a47340caa0fd023fffb9d3dc459a1f8a3ac1d8d8db936",
+      "size": 6757
+    },
+    {
+      "path": "plugins/exp-contract/hooks/core/runner.mjs",
+      "sha256": "cef8bbbb585a47d3e8a9174bd7de131fda105f3cd1618cdbd93e07d2d0526ed6",
+      "size": 10887
+    },
+    {
+      "path": "plugins/exp-contract/hooks/hooks.json",
+      "sha256": "bc81d990d637e1c9df3140db9a75d81583ab962537e53fed5b6e90b8a87b930e",
+      "size": 1253
+    },
+    {
+      "path": "plugins/exp-contract/hooks/runtime.json",
+      "sha256": "8bae1ad6422e7aedc3965de69f426761c1b7f8c8638daec2767acaff19c2cf6a",
+      "size": 313
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/__init__.py",
+      "sha256": "94e995f501affb22b428561a6c45f5bb33bc9c9ea051aafe36c37f889f20e41e",
+      "size": 1005
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/__main__.py",
+      "sha256": "fb523173298f5f2f36282d316fadc8122740a4f56be69c128c5a1c2e55c35ee9",
+      "size": 102
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/canonical.py",
+      "sha256": "a0578a840177a6d0e7dfca1936e8f3b2b2553997d545e181fe0136414a7fe5de",
+      "size": 36359
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/cli.py",
+      "sha256": "3e22bae38d68b4114d52548c6fdaa6b6631991bbc181c0ac67ada4a2363d02e8",
+      "size": 55123
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/dispatch.py",
+      "sha256": "60fabfbc7291aedfcb77b05465e5ae6ecd00a8634d02c4bcf3fb939e730d717d",
+      "size": 28289
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/env_profile.py",
+      "sha256": "67370788a063a4a54d440ecef20b34675f9d0cfa81d77c8e89959519f03fcf20",
+      "size": 37913
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/gate_expr.py",
+      "sha256": "6844c24400b20e52c2f1a1754b4da87230fd446e0ca80962710ff3d978e859c0",
+      "size": 17681
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/guards.py",
+      "sha256": "003ef181586e071738266e67208b70e3b7ab63d69da539e5b230b75f8d642b40",
+      "size": 62741
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/hook_guard.py",
+      "sha256": "fb6499ac2c49d22677b89f2fb4eabe20818229f903b60162a6e6334c9da5439e",
+      "size": 34511
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/mcp_server.py",
+      "sha256": "c8775e47589dfe772c103b1bf3757fe464da24b5958b89c13a6b117057aaf6b1",
+      "size": 29057
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/prereg.py",
+      "sha256": "f57cf2e8318572bf7d59f4f91922b5a7515cb1f747b168cd703066f1bcb81c94",
+      "size": 37934
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/run_ctx.py",
+      "sha256": "a1161957b28316a0a211ecd706c0c7bbd1d06de1c30efbedea85944b275beae3",
+      "size": 130532
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/run_id.py",
+      "sha256": "8223f89ed9579f7dbd27023f371a71d488df830a5da35c62beea66425c37aaea",
+      "size": 8534
+    },
+    {
+      "path": "plugins/exp-contract/lib/exp_contract/swanlab_gate.py",
+      "sha256": "87d66a4119e3c3e3e8e3b6eb753075b197d60ab84a8850f2afab2ce0d82e1be2",
+      "size": 32540
+    },
+    {
+      "path": "plugins/exp-contract/manifest.json",
+      "sha256": "332aa81dd3e82ce13a79fd92cc5269780df1927a2cc2e279bdce528332d1b0dd",
+      "size": 363
+    },
+    {
+      "path": "plugins/exp-contract/mcp_config.json",
+      "sha256": "89ea09a193270e626385f3b21bac935cfac0690cb410e8b410414a64d929c6ec",
+      "size": 319
+    },
+    {
+      "path": "plugins/exp-contract/plugin.json",
+      "sha256": "ec471a95aa6c90e2961ad72880957ee6361cc89ef606d93a60f9ec4cd5b4b2ba",
+      "size": 424
+    },
+    {
+      "path": "plugins/exp-contract/pyproject.toml",
+      "sha256": "3b362fc79c266821a786f8f7f6f7e1e3d88d9e27d736235452c28fc892881ecb",
+      "size": 678
+    },
+    {
+      "path": "plugins/exp-contract/skills/exp-contract/SKILL.md",
+      "sha256": "6f5e052096de1cc02f15bced00e2c3f4c52d935db2ef917c009cf1968c5710f2",
+      "size": 24906
+    },
+    {
+      "path": "plugins/exp-contract/skills/exp-contract/references/canonical-schema.md",
+      "sha256": "588d2df82b83cb5aa15560dfc36e069dd636ef71196cdfe48642cf501635900c",
+      "size": 16316
+    },
+    {
+      "path": "plugins/exp-contract/skills/exp-contract/references/env-fingerprint.md",
+      "sha256": "fa8d5c21c88bc92f519f489eba13e86f85d717fd65c0dd33c45c8fe3d72bb20d",
+      "size": 8038
+    },
+    {
+      "path": "plugins/exp-contract/skills/exp-contract/references/run-id-format.md",
+      "sha256": "84a30c05b517eed288f2781cacc491ec1f91c3e9e0871eb220cc3005b5972090",
+      "size": 12637
+    },
+    {
+      "path": "plugins/exp-contract/skills/exp-contract/references/swanlab-gate.md",
+      "sha256": "bdb6c831c50a0c228fefdb7d9c604c64e3cab02cfd9cab1ae9a5de64ad5077f2",
+      "size": 7771
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/SKILL.md",
+      "sha256": "2a5f9fbc65a08eb3a927674675e7f6ed6a2569a0cba7a3846706ed02c9dc322c",
+      "size": 9985
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/references/analysis-guide.md",
+      "sha256": "94050e472d2cedaa7279cf45ea52c9f4b8c4e854bbd70ba0ecf6addae3ca9328",
+      "size": 6578
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/references/cli-reference.md",
+      "sha256": "776c801da74d6c6c8d272fb80e29b17b471fac3cf8747dbc9145851cf5a79a25",
+      "size": 34217
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/references/sdk-quickstart.md",
+      "sha256": "fdc9f277d4fec9fc94d465b234fd8f49bf5ba01c3b484a9df4726db3cb295374",
+      "size": 15533
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/references/swanlab-concepts.md",
+      "sha256": "670d2bfc9dcf0d33ea1d38023750c80831ee090103502993f6039a5379160785",
+      "size": 32497
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/scripts/plot_metrics.py",
+      "sha256": "60f2f7b1c23f0864cdc2ad5f5cb97a5fb0839b67fcac48aff54166fe912d3af2",
+      "size": 8110
+    },
+    {
+      "path": "plugins/exp-contract/skills/swanlab/scripts/runs_benchmark.py",
+      "sha256": "6b4f357300919c55b876f5ca890d3210ae996b6bad47fa4aa33bf69831c102fc",
+      "size": 9430
+    },
+    {
+      "path": "plugins/exp-contract/tests/conftest.py",
+      "sha256": "17f18599d9fc8e315bd6bfb26e104c9621fa1218588f7fe75aaad5e7da4ec8c2",
+      "size": 11792
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_canonical_and_env.py",
+      "sha256": "eb59ca42593bbb72e7cbb3f10b40520035a8a91c9f5a7a16bd5e836f974f843d",
+      "size": 20383
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_core_regressions.py",
+      "sha256": "55153c88f71a627f027c808890ad8626663f89f318e87cc47c02fc58fc854f7f",
+      "size": 24992
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_gate_blocking_chain.py",
+      "sha256": "d99401d82227895c63d957555eeef5a02289f59d98b8f4ff0ed86f01e2097bd2",
+      "size": 19911
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_hook_guard_v2.py",
+      "sha256": "41e1311ab4db3e7be5bcda93a6407ec427f210e495e80501bade140e597b98a0",
+      "size": 4629
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_hooks.mjs",
+      "sha256": "5764ae59eba0b363372db5fe23f428dae095ad297325672da06f5d599f659327",
+      "size": 9370
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_multinode_dispatch.py",
+      "sha256": "7ea706f72e400a7da6333b507d8d4a83595ca4dcf1f20c6af7469a4f8a6a1ce2",
+      "size": 28061
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_plotting_scripts.py",
+      "sha256": "e4ace0ffda9858d3ae855717c4a8246ffbddaea144be2f7d313fa029f7aa64a1",
+      "size": 6178
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_prereg_and_guards.py",
+      "sha256": "ec7add5af7bbcf93be771e387b2043778fc31b95965d5e628ea2b6e628837086",
+      "size": 15218
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_run_ctx.py",
+      "sha256": "ccea1a45554f295d79a2685d6a63a65bfcd2e317caf42f5f58f446e9992aa346",
+      "size": 18114
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_run_id.py",
+      "sha256": "da4a71d623c875699a6d34f6f479723fb72a41eaf4f8877a9cc6cfa5bb09ba6b",
+      "size": 7228
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_swanlab_and_mcp.py",
+      "sha256": "b433f17a94def2074da544ab2c29fdd52312b6c7ae9ed8041f850f81bad1b95e",
+      "size": 7955
+    },
+    {
+      "path": "plugins/exp-contract/tests/test_swanlab_live_sync.py",
+      "sha256": "9c3856d15c91da357cdaa670672e765c8f724cee94717647b07887656f01b192",
+      "size": 22214
+    },
+    {
+      "path": "plugins/exp-contract/uv.lock",
+      "sha256": "b1e102b49e62086b814eceed8d704c29dfb6b9529da9c66bd597960c56dbbb1f",
+      "size": 103940
     },
     {
       "path": "plugins/subagent-dispatch/.claude-plugin/plugin.json",
