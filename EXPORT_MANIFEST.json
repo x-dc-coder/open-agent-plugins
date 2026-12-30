@@ -9,8 +9,173 @@
     },
     {
       "path": ".claude-plugin/marketplace.json",
-      "sha256": "f77ef4d5d5f4a3b2a4399b6b85b7acfca273fdc3e8d78491b9f4b3a502a2c79b",
-      "size": 981
+      "sha256": "c081d26796964ed06bb3eb92329520681331d1d15d2b8ae3ee3b4c6e46bbb25f",
+      "size": 1498
+    },
+    {
+      "path": "plugins/dev-quality/.claude-plugin/plugin.json",
+      "sha256": "56d9a9da65364431e9d323e1b44eaf5f6921c79c7361b9e60ae48d25a3356909",
+      "size": 610
+    },
+    {
+      "path": "plugins/dev-quality/CHANGELOG.md",
+      "sha256": "e9c393416b43532c5e6d85e552b08d433fb404b1b9762b1cb683d08addcc1377",
+      "size": 1783
+    },
+    {
+      "path": "plugins/dev-quality/LICENSE",
+      "sha256": "1452e7feaea18d1dd5148129c670e7ee2d0ef097dd83b8b28bfd197be17e03e2",
+      "size": 1201
+    },
+    {
+      "path": "plugins/dev-quality/README.md",
+      "sha256": "c5f79a319fe59fcab680310097bfe1405f0cac657dc19da412ec8621735d1f88",
+      "size": 3521
+    },
+    {
+      "path": "plugins/dev-quality/THIRD_PARTY_NOTICES.md",
+      "sha256": "2d24eb8caa942870c7c4c9d313b3faf11c333dee17ec1ce84e869961cdeb5c7c",
+      "size": 814
+    },
+    {
+      "path": "plugins/dev-quality/hooks.json",
+      "sha256": "5f79dedb3668c0d032ffb8b53c91a2b6868e0e35487c9df4dcb12d85675826c7",
+      "size": 926
+    },
+    {
+      "path": "plugins/dev-quality/hooks.yaml",
+      "sha256": "63e33451016e996984dfeec1a6b8ed897b465b384ff32225787688a7deb44880",
+      "size": 504
+    },
+    {
+      "path": "plugins/dev-quality/hooks/adapters/antigravity.mjs",
+      "sha256": "db717810f1a7d2c36258870e2ab06582956eec65596c520908e5816e876f659e",
+      "size": 3446
+    },
+    {
+      "path": "plugins/dev-quality/hooks/adapters/claude-code.mjs",
+      "sha256": "9825c0f09e2fa2457dde6e6ccbc1a8e0c7dc154c16cf718d14c93dfba6ecb71f",
+      "size": 2545
+    },
+    {
+      "path": "plugins/dev-quality/hooks/adapters/claude-or-grok.mjs",
+      "sha256": "867002438a8f720ce724d3d14a8530b0eda07d51ca24a24fe8f1f64c0442e8e7",
+      "size": 2341
+    },
+    {
+      "path": "plugins/dev-quality/hooks/adapters/grok.mjs",
+      "sha256": "31bb604bc0f8eb2c1c36eb00bc28c0e124b4fafeae0c41eb13fdccfce7036ac9",
+      "size": 3849
+    },
+    {
+      "path": "plugins/dev-quality/hooks/core/normalize.mjs",
+      "sha256": "c059d3a6ee7119cdf25a47340caa0fd023fffb9d3dc459a1f8a3ac1d8d8db936",
+      "size": 6757
+    },
+    {
+      "path": "plugins/dev-quality/hooks/core/runner.mjs",
+      "sha256": "cef8bbbb585a47d3e8a9174bd7de131fda105f3cd1618cdbd93e07d2d0526ed6",
+      "size": 10887
+    },
+    {
+      "path": "plugins/dev-quality/hooks/hooks.json",
+      "sha256": "55970011249b356d3a8a064ba8b4960992571e4ca358313b8c7ba14003ed7563",
+      "size": 1167
+    },
+    {
+      "path": "plugins/dev-quality/hooks/runtime.json",
+      "sha256": "3936aa78b52781b9c9817d2b3129e017a015c94a50e436ec2421ffe99f042ae2",
+      "size": 282
+    },
+    {
+      "path": "plugins/dev-quality/lib/__init__.py",
+      "sha256": "4321e6d9656adf64f60dc4e1f3efdfbf2abe349d56606c4bb14ce7f7166a7928",
+      "size": 257
+    },
+    {
+      "path": "plugins/dev-quality/lib/audit.py",
+      "sha256": "10b77b4e9d3d5566744e21ca38cc7c07eb505fef7e87858a647ca3d7012a7725",
+      "size": 9141
+    },
+    {
+      "path": "plugins/dev-quality/lib/cli.py",
+      "sha256": "30825789fadc4537650ef736ad8cd4aef631d5e57f042cd646321d4ef3c54b0e",
+      "size": 4799
+    },
+    {
+      "path": "plugins/dev-quality/lib/guard.py",
+      "sha256": "1419ceb9b68695b75a906987ed65a9ebb1cfe6b30b0cb8d07bf44278b35b0079",
+      "size": 2586
+    },
+    {
+      "path": "plugins/dev-quality/manifest.json",
+      "sha256": "386b25048bd893052233f312860347ae2af202e9af36231917d560c54a8c995e",
+      "size": 548
+    },
+    {
+      "path": "plugins/dev-quality/plugin.json",
+      "sha256": "2001df9483423c63d83308dcd5e5f78b8dc3632c17cb399b326949c87d97becd",
+      "size": 609
+    },
+    {
+      "path": "plugins/dev-quality/pyproject.toml",
+      "sha256": "56efbc1213bda5f71ec76452c4dd15dd0bfb84145a7779234b31a13ebd50af51",
+      "size": 302
+    },
+    {
+      "path": "plugins/dev-quality/skills/_shared/debugging-tdd-bridge.md",
+      "sha256": "65bb551d684e938d5b5cfc399464e1fa7ce036accaf875bad0b6a429f393332b",
+      "size": 4762
+    },
+    {
+      "path": "plugins/dev-quality/skills/code-quality-review/SKILL.md",
+      "sha256": "32d7929bfdaed60d702890e745de7cfff5be1556ad0a8a29076b95702c59eeab",
+      "size": 5951
+    },
+    {
+      "path": "plugins/dev-quality/skills/code-quality-review/references/review-checklist.md",
+      "sha256": "c282231698fa0f56098c1e2ab16925f11cd2fa5ecaad2f94b45050338b58ff07",
+      "size": 6706
+    },
+    {
+      "path": "plugins/dev-quality/skills/test-driven-development/SKILL.md",
+      "sha256": "e92247b1039586811e208f094b59192665ac8749b39525f681cba8a50e435154",
+      "size": 12128
+    },
+    {
+      "path": "plugins/dev-quality/skills/test-driven-development/references/anti-bloat-toolchain.md",
+      "sha256": "ce0249a429144ecefbf4cc922543bf7e886e80da46ad123f65dce0d0f6bc3d8c",
+      "size": 8687
+    },
+    {
+      "path": "plugins/dev-quality/skills/test-driven-development/references/test-isolation-templates.md",
+      "sha256": "1eb00cc0cf271aebbafd8bda6d74ca913d3ae294b6c9b94488989f1c69833980",
+      "size": 7490
+    },
+    {
+      "path": "plugins/dev-quality/skills/test-driven-development/references/writing-good-tests.md",
+      "sha256": "51471c853306ff92ca8bb41dcaea05f31c0e46b03651f8f3c99754b7172f4ae1",
+      "size": 8268
+    },
+    {
+      "path": "plugins/dev-quality/skills/verification-before-completion/SKILL.md",
+      "sha256": "bb921c02371c54feb63e91a543c876bbd484d5bcf00a94a6002a7adc492f76ba",
+      "size": 4422
+    },
+    {
+      "path": "plugins/dev-quality/tests/test_dev_quality_cli.py",
+      "sha256": "08d83cb43edcc2ee14ef26ac77dbd0bbfc68eb474d354bde9ffcb4ce187160a1",
+      "size": 7640
+    },
+    {
+      "path": "plugins/dev-quality/tests/test_hooks.mjs",
+      "sha256": "8b65a83af8ee7e366fc17c47673be73716b225828d29efe8acbebaee5d590889",
+      "size": 6503
+    },
+    {
+      "path": "plugins/dev-quality/uv.lock",
+      "sha256": "5a6af2969e25f97cf93ad6f9fbe9b8e9f41167d9ed8066640e917eb1fe057996",
+      "size": 4653
     },
     {
       "path": "plugins/diagram-drawing/.claude-plugin/plugin.json",
@@ -24,8 +189,8 @@
     },
     {
       "path": "plugins/diagram-drawing/LICENSE",
-      "sha256": "66541c7e327291fc7441d6f91c04cf5111bde2323e5347adf0ab94dead4e2911",
-      "size": 1061
+      "sha256": "e60ec5ed55c3bb321652297db8479c282345507f5faa278c22f2902aca69b2f4",
+      "size": 1082
     },
     {
       "path": "plugins/diagram-drawing/README.md",
@@ -104,8 +269,8 @@
     },
     {
       "path": "plugins/diagram-drawing/lib/guard.py",
-      "sha256": "7ebc0919c864f522c6a4b19611a55e3b1f4e1d80948d3d31aa66c2cfd2531b1b",
-      "size": 22016
+      "sha256": "0febc0051cfc1b9299794748a966a874d91e0007b230e48271b2115e1ea2fa9a",
+      "size": 21484
     },
     {
       "path": "plugins/diagram-drawing/lib/output.py",
@@ -264,8 +429,8 @@
     },
     {
       "path": "plugins/diagram-drawing/tests/test_hooks.mjs",
-      "sha256": "c2644a22acc6fcd6d338b51ec112e07364d904302e54c3054e26368b685a510b",
-      "size": 23086
+      "sha256": "3fdad4e0b1520c60367f8e6f3d4a1b9280383044aff40db3ba337a1f5e2873d4",
+      "size": 22586
     },
     {
       "path": "plugins/diagram-drawing/uv.lock",
@@ -359,8 +524,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/cli.py",
-      "sha256": "d146e1d6a641322d6763d5db2e8ddc040c9664206e47b4b50a160cb35c965747",
-      "size": 17592
+      "sha256": "f6cfffa148bf65c019f8a9684297537501a3284b73c92da91a71b4feccd62ce6",
+      "size": 17220
     },
     {
       "path": "plugins/subagent-dispatch/lib/config.py",
@@ -439,8 +604,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/cli-contract.md",
-      "sha256": "b951728bb1fc599dd2f5b0887692e644e24af89e6770701d2fb54902d17c7e25",
-      "size": 11107
+      "sha256": "a9b8c9fc6942616a6f3383d67841886d49a4ad60e53bd7829427a421328b6de6",
+      "size": 10988
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/handoff-schemas.md",
@@ -449,8 +614,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_config_profiles.py",
-      "sha256": "7c7a13956065ded18b262fc68d8379be1ac9e7aca8fddefcf8e402502b47df63",
-      "size": 7162
+      "sha256": "3b41f65f12a3e984dd028ca4ab8623653f2ec6514d5810f417a256b2bb20044d",
+      "size": 7020
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_drivers.py",
@@ -469,8 +634,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_hooks.mjs",
-      "sha256": "798c095c29eb641c94381aaad823cbc943327985dac6c5a5ed050218c37be04d",
-      "size": 7953
+      "sha256": "5c78e601d77ab1860e4563d43021194aa85799f1f0ee260008e7c6ecaecd6d19",
+      "size": 7779
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_review_regressions.py",
@@ -484,8 +649,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_skills_and_extract.py",
-      "sha256": "b3ac378d8f7a024f32f8369f4c305167eb0ba4fdaf7280355457181cf377d301",
-      "size": 11314
+      "sha256": "c5d38598bd0860da9b48b6f4532db14cbf3faa1531cbc8f22fba708f408c1ec1",
+      "size": 11100
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_wait_monitor.py",

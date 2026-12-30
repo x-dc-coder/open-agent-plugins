@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "dev-quality",
+  "displayName": "Dev Quality",
+  "version": "0.2.0",
+  "description": "开发质量与工程验证插件：提供 TDD 红绿循环、防膨胀与隔离测试指南及只读体检器、结构性代码质量审查、观察型 Tier 1 护栏及完成前真实证据核验。Use for test-driven development, lean non-flaky test authoring, structural code quality review, and verification before completion.",
+  "runtime": {
+    "kind": "assets"
+  },
+  "skillDirs": [
+    "skills"
+  ],
+  "abilities": {}
+}

@@ -1,0 +1,26 @@
+schema_version: 1
+plugin: dev-quality
+core_api: "1"
+timeout_ms: 1500
+cli:
+  module: lib.cli
+  subcommand: guard
+  timeout_ms: 1500
+  env: [DEV_QUALITY_VERIFY_REMINDER]
+events:
+  universal: [SessionStart, PreToolUse, PostToolUse, Stop]
+  native: []
+hooks:
+  SessionStart:
+    enabled: true
+  PreToolUse:
+    enabled: true
+    matcher: "write_file|edit_file"
+  PostToolUse:
+    enabled: true
+    matcher: "write_file|edit_file"
+  Stop:
+    enabled: true
+native_extensions:
+  authorized: false
+  grants: []
