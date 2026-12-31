@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, step, or tianshu CLI on PATH for the selected model (tianshu-harness requires Node.js ^24.22.1 || ^26.12.1). No PowerShell runtime required.
 metadata:
   plugin: subagent-dispatch
-  version: "0.4.0"
+  version: "0.4.1"
   requires-bins: "grok"
   related-skills: ""
 ---

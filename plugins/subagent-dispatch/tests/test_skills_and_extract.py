@@ -125,10 +125,16 @@ def test_resolve_skills_dedupes_same_path_across_spellings(tmp_path):
 
 def test_cli_run_rejects_skill_and_no_skill_together(tmp_path):
     cli = Path(__file__).resolve().parents[1] / "lib" / "cli.py"
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path / "empty-home"),
+        "USERPROFILE": str(tmp_path / "empty-home"),
+        "SUBAGENT_DISPATCH_CONFIG": str(tmp_path / "missing-config.toml"),
+    }
     result = subprocess.run(
         [sys.executable, "-S", str(cli), "run", "--model", "fake", "--mode", "A1", "--slug", "x",
          "--dir", str(tmp_path), "--skill", "x", "--no-skill", "--prompt-text", "hi"],
-        capture_output=True, text=True, encoding="utf-8", timeout=30,
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
     )
     assert result.returncode == 2
     assert "--skill 与 --no-skill" in result.stderr

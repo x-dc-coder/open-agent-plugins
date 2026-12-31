@@ -9,7 +9,7 @@
     },
     {
       "path": ".claude-plugin/marketplace.json",
-      "sha256": "0ca285d01ae8396ad6804a9bb1d708f1ebd80d1d81c20f4317d14d81f6419cd8",
+      "sha256": "713f6b8dd2459a97e00a251ea16fd219324b461770a9416e0b93a0293bd38ce1",
       "size": 1839
     },
     {
@@ -734,13 +734,13 @@
     },
     {
       "path": "plugins/subagent-dispatch/.claude-plugin/plugin.json",
-      "sha256": "4d252f35e3a0060ee91066694df9b884ce9c60b62aeadbdd54e6807e80bb96f0",
+      "sha256": "642e405d05928dc86e8bd4d33e1eda4a078fd8d98c51a2146026f8d586765b1b",
       "size": 733
     },
     {
       "path": "plugins/subagent-dispatch/CHANGELOG.md",
-      "sha256": "043619b7f27965e50b964b199f2cac59431bfa47bafe83149b2543b9e4ef45ba",
-      "size": 2593
+      "sha256": "f09abd310570774a433280beca9d8dac6ab93bf62d5f2d284e41159300cb19a7",
+      "size": 2806
     },
     {
       "path": "plugins/subagent-dispatch/LICENSE",
@@ -749,7 +749,7 @@
     },
     {
       "path": "plugins/subagent-dispatch/README.md",
-      "sha256": "47660fb6f57499135889ce904973d85c57c89f77e06f3334ff569bb4642fb7e4",
+      "sha256": "9eb2700dc15e58a0b104aa5cd4c901dc4d75b1ce43b8fb831f5b4a3f9076ead9",
       "size": 2064
     },
     {
@@ -869,7 +869,7 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/runner.py",
-      "sha256": "c771df470041d163d043a46da021f02449bce10c27fda20f28bc731a7eff0c83",
+      "sha256": "5d6857b8449da9c053eefa3aa61e7060bde9ebe47a25f06c4b1b5127c00af52e",
       "size": 32594
     },
     {
@@ -879,22 +879,22 @@
     },
     {
       "path": "plugins/subagent-dispatch/manifest.json",
-      "sha256": "2a22f39eda9b581eb3a2a3ba27d4b4eda204a3296c7b5baa53275d3babfa88e2",
+      "sha256": "dd4559099f8d89b686ce11c5b9f97553ea99aa60a42fca18827033fd9aa6ff0c",
       "size": 677
     },
     {
       "path": "plugins/subagent-dispatch/plugin.json",
-      "sha256": "0866622310a2b35d7c1b8364d6bb7be157faf64b0bf88f5df576e80b18a18c81",
+      "sha256": "4c98802fcb9d601a11c57abd0e6bb9504d41983fe6e0aee47639442f1fbe1e2d",
       "size": 738
     },
     {
       "path": "plugins/subagent-dispatch/pyproject.toml",
-      "sha256": "2bc7ec43c74f6943f39313becbcea0707d9d80e2952e5b8b7dc4f23dcf0175e2",
+      "sha256": "6e445061f6fc6e3b39fc819000076721a7ca71dbfd57a70a911a566aacf607c1",
       "size": 413
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/SKILL.md",
-      "sha256": "54f0cd645e070d75e4efc667f1fe1eb2fe44ad6f7b51a9957ed0641a8932b720",
+      "sha256": "db9319b14dd438dd20e6da753b7d1be748fe8c05868f5802577f23d8cb143852",
       "size": 12269
     },
     {
@@ -944,8 +944,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_skills_and_extract.py",
-      "sha256": "c5d38598bd0860da9b48b6f4532db14cbf3faa1531cbc8f22fba708f408c1ec1",
-      "size": 11100
+      "sha256": "b8dd6afce2d28cfb098586a9749ef9f4284abce074edf5ae52bb9443086a80e3",
+      "size": 11323
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_tianshu_driver.py",
@@ -959,7 +959,7 @@
     },
     {
       "path": "plugins/subagent-dispatch/uv.lock",
-      "sha256": "8b18c8393541be017da2033136d3e426b645336a134856ebb531c16cb3e695e9",
+      "sha256": "2929c46b98886c0340e48cf59932492fec152f45239b00038aca073711887f9a",
       "size": 4659
     }
   ]

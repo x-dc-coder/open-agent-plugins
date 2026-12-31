@@ -1,6 +1,6 @@
 # subagent-dispatch
 
-模型优先的外部编排插件，版本 `0.4.0`。主会话保持战略薄协调，所有确定性行为由纯标准库 Python Core CLI 统一驱动，跨 `grok` / `claude` / `step` / `tianshu` 四类载体工作。
+模型优先的外部编排插件，版本 `0.4.1`。主会话保持战略薄协调，所有确定性行为由纯标准库 Python Core CLI 统一驱动，跨 `grok` / `claude` / `step` / `tianshu` 四类载体工作。
 
 ## 核心能力
 

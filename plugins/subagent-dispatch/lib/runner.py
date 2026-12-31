@@ -201,11 +201,11 @@ def run(args) -> tuple[dict[str, Any], int]:
         raise RunnerError("--soft-timeout-ratio 必须是数值") from exc
     if not (0 <= soft_timeout_ratio < 1):
         raise RunnerError("--soft-timeout-ratio 必须满足 0 <= x < 1（0 表示禁用软阈值）")
-    cfg = load_config()
     if bool(args.skill) == bool(args.no_skill):
         message = "--skill 与 --no-skill 必须且只能传一个"
         _preflight(args, Path(args.dir or "."), message)
         raise RunnerError(message)
+    cfg = load_config()
     model_id = args.model
     if model_id not in cfg.models:
         message = f"模型未在本地配置中绑定: {model_id}"
