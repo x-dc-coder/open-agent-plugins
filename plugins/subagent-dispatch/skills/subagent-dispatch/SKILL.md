@@ -1,11 +1,11 @@
 ---
 name: subagent-dispatch
-description: "Model-first external orchestration with capability-tag routing and a standard-library Python Core CLI across grok, claude, and step carriers. Use when dispatching external models for collaborative design, coding, research, writing, or cross-review. 当用户需要通过 /subagent-dispatch 按能力选模型并跨载体协同设计、编码、调研、写作或交叉评审时使用。"
+description: "Model-first external orchestration with capability-tag routing and a standard-library Python Core CLI across grok, claude, step, and tianshu carriers. Use when dispatching external models for collaborative design, coding, research, writing, or cross-review. 当用户需要通过 /subagent-dispatch 按能力选模型并跨载体协同设计、编码、调研、写作或交叉评审时使用。"
 license: MIT
-compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, or step CLI on PATH for the selected model. No PowerShell runtime required.
+compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, step, or tianshu CLI on PATH for the selected model (tianshu-harness requires Node.js ^24.22.1 || ^26.12.1). No PowerShell runtime required.
 metadata:
   plugin: subagent-dispatch
-  version: "0.3.0"
+  version: "0.4.0"
   requires-bins: "grok"
   related-skills: ""
 ---
@@ -21,7 +21,24 @@ metadata:
 3. 非平凡设计、调研与交叉评审至少选择两个异构模型并行；深网检索使用独立异步轨道。`direct` 模型依赖本机 Harness 鉴权，`ugw` 模型依赖 UGW profiles。
 4. 远端未绑定模型只能作为候选，不能直接派发。远端缺失或空能力字段回退到本地配置；离线查询显式使用 `--offline`。
 5. 尽量不手动收紧默认宽松超时：未传 `--timeout-seconds` 时沿用模型配置 `timeout_sec`（缺省 1800s）。Loop Transformer 类模型（如 `glm-5.4`）可能长时间只输出 thinking；优先依靠默认 `--soft-timeout-ratio 0.8` 的两段式超时观测长耗时（达 80% 软阈值仅写侧车 `soft_timeout_warned` / `soft_timeout_at`、向 stderr 输出 `SOFT_TIMEOUT` 告警并供 `wait` 提示，不终止进程；到硬上限才终止进程树并退出 4），必要时才用 `--thinking-stall-seconds` 限制连续 thinking 时长，避免仅依赖模型轮数上限。
-6. 诚实约束：`grok`、`claude`、`step` 三个载体当前均不支持运行中实时注入指令，软阈值只做观测量与告警，不会向子代理注入收尾指令；驱动基类仅预留 `supports_live_request = False` 与 `request_wrap_up()` 扩展点。
+6. 诚实约束：`grok`、`claude`、`step`、`tianshu` 四个载体当前均不支持运行中实时注入指令，软阈值只做观测量与告警，不会向子代理注入收尾指令；驱动基类仅预留 `supports_live_request = False` 与 `request_wrap_up()` 扩展点。
+7. `tianshu` 载体边界与技能策略：`tianshu-harness`（`tianshu` / `rivet` CLI）要求 `Node.js ^24.22.1 || ^26.12.1`；其官方验收主要覆盖 macOS/Linux ARM64，Windows 原生无轻量内核文件系统沙箱。驱动默认附加 `--profile lean` 并注入 `RIVET_TELEMETRY_LITE=0`、`RIVET_FRAME_TELEMETRY=0`、`RIVET_NO_CROSS_SESSION=1`、`RIVET_TRUST_PROJECT=0`、`RIVET_NO_UPDATE_CHECK=1`、`RIVET_COMPUTER_USE=0` 抑制后台副作用。`tianshu` 无头模式缺少强制只读工具隔离参数，对 `A1` / `ResumeA1` 显式抛出 `UnsafeModeError`（请改用隔离 worktree 模式 `A2` 或 `--harness grok` 等支持硬只读的载体）；`A2` 与 `B2` 在独立隔离 worktree 内均透传 `--dangerously-skip-permissions`，`B1` / `ResumeB` 保留审批受阻（`blocked`）拦截语义。`tianshu` 不加载 Claude Code 插件且不原地扫描 `.claude/skills/`，统一沿用本插件 `.work/<slug>.merged.prompt.md` 正文拼装并通过短引导语传递给 `-p`。
+8. 兜底载体覆写：模型在本地配置声明 `fallback_harness`（及可选 `fallback_carrier_model`）后，可通过 `run --harness <h>` / `plan --harness <h>` 显式切换至兜底载体（并自动加载对应 `[harnesses.<h>.env]`），未登记载体将报错（退出码 2）。
+
+### 载体角色定位与统一任务类型路由
+
+- **统一 UGW 两层词表**：
+  - **能力标签（9 项，模型固有能力）**：`coding`、`review`、`arch`、`debug`、`theory`、`math`、`research`、`long-context`、`fast`。
+  - **任务类型（13 项，场景与档位路由）**：`bugfix`、`reproduction`、`triage`、`scout`、`analysis`、`deep-review`、`formal-spec`、`proof`、`writing-zh`、`writing-en`、`data-analysis`、`retrospective`、`quick-check`。
+- **四载体协同定位**：
+  - `step`：主力工程实现（`coding` / `reproduction`）与 `xhigh`/`max` 长上下文深度审查/分析（`long-context` / `deep-review` / `analysis`）。
+  - `claude`：`glm-5.4` 承担理论、数学、形式化规范与架构首席审阅（`theory` / `math` / `formal-spec` / `arch`）；`glm-5.3-flash` 承担快速分诊、中文速写与 Verifier Quick-Check Gate（`fast` / `triage` / `scout` / `quick-check` / `writing-zh`）。
+  - `tianshu`：DeepSeek CVM 深度协作者，覆盖 `A2` 可验证交叉审查与深度分析、`B2` 深度调试与缺陷修复、`ResumeB` 缓存续跑；非原生 worktree 结束后由 Runner 记录 `worktree_head_changed` 与 `worktree_rivet_dirty`。
+  - `grok`：全特性兜底底座，支持 `--harness grok` 覆写补位 `A1` 硬只读、`--json-schema`、硬 `--max-turns` 与会话续跑，同时承载科研专项模型。
+- **科研模型与日常工程边界**：
+  - `Atria-Dawn`（低速深思，仅科研场景）与 `Sage-S2.1-Flash`（科研数据分析与复盘：`research` / `data-analysis` / `retrospective`）均仅用于科研任务，不作为日常工程审查搭档。
+  - 日常工程异构交叉审查采用 `glm-5.4` + `step-5@xhigh/max` + `tianshu/deepseek-flash@A2`。
+- **给 `tianshu` 写 Prompt 的约定**：必须附带可复现验证命令与预期输出；明确禁止执行 `git commit`（Runner 会在侧车标记 `worktree_head_changed` 并告警）；明确禁止在会话内部自行派发 worker。
 
 示例：
 

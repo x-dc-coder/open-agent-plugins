@@ -140,3 +140,41 @@ def test_cli_offline_envelope_and_errors(tmp_path):
     assert result.returncode == 2
     assert json.loads(result.stdout)["status"] == "error"
     assert result.stderr == ""
+
+
+def test_config_fallback_harness_defaults_and_validation(tmp_path):
+    models_toml = (
+        model("tianshu", "ugw", 'carrier_model = "ugw:deepseek-flash"\nfallback_harness = "grok"\nfallback_carrier_model = "deepseek-flash"\n', model_id="ds")
+        + model("claude", "ugw", 'carrier_model = "glm-5.4"\nfallback_harness = "grok"\n', model_id="glm")
+    )
+    cfg = load_config(write_config(tmp_path, models_toml))
+    assert cfg.models["ds"]["fallback_harness"] == "grok"
+    assert cfg.models["ds"]["fallback_carrier_model"] == "deepseek-flash"
+    assert cfg.models["glm"]["fallback_harness"] == "grok"
+    assert cfg.models["glm"]["fallback_carrier_model"] == "glm-5.4"
+
+    remote = {"schema_version": "1", "models": [{"id": "ds", "available": True, "tags": ["debug"]}]}
+    online_rows = {row["id"]: row for row in resolve_models(cfg, fetcher=lambda c: remote)["models"]}
+    assert online_rows["ds"]["fallback_harness"] == "grok"
+    assert online_rows["ds"]["fallback_carrier_model"] == "deepseek-flash"
+    assert online_rows["glm"]["fallback_harness"] == "grok"
+    assert online_rows["glm"]["fallback_carrier_model"] == "glm-5.4"
+
+    offline_rows = {row["id"]: row for row in resolve_models(cfg, offline=True)["models"]}
+    assert offline_rows["ds"]["fallback_harness"] == "grok"
+    assert offline_rows["ds"]["fallback_carrier_model"] == "deepseek-flash"
+    # Existing --harness filter keeps filtering by primary harness only.
+    assert resolve_models(cfg, offline=True, harness="grok")["models"] == []
+    assert [row["id"] for row in resolve_models(cfg, offline=True, harness="tianshu")["models"]] == ["ds"]
+
+
+@pytest.mark.parametrize("extra,pattern", [
+    ('fallback_harness = "unknown"\n', "fallback_harness"),
+    ('fallback_harness = "grok"\nfallback_carrier_model = ""\n', "fallback_carrier_model"),
+    ('fallback_harness = "grok"\nfallback_carrier_model = 123\n', "fallback_carrier_model"),
+    ('fallback_carrier_model = "grok-model"\n', "fallback_harness"),
+])
+def test_config_rejects_invalid_fallback_fields(tmp_path, extra, pattern):
+    path = write_config(tmp_path, model("claude", "ugw", extra))
+    with pytest.raises(ConfigError, match=pattern):
+        load_config(path)

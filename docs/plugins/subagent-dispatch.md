@@ -1,10 +1,10 @@
 # subagent-dispatch
 
-模型优先的外部编排插件，版本 `0.3.0`。主会话保持战略薄协调，所有确定性行为由纯标准库 Python Core CLI 统一驱动，跨 `grok` / `claude` / `step` 三类载体工作。
+模型优先的外部编排插件，版本 `0.4.0`。主会话保持战略薄协调，所有确定性行为由纯标准库 Python Core CLI 统一驱动，跨 `grok` / `claude` / `step` / `tianshu` 四类载体工作。
 
 ## 核心能力
 
-- 模型优先路由：本地 `config.toml` 固定模型与 Harness 绑定，UGW profiles 提供在线能力与可用性。按能力标签（`coding`、`review`、`arch` 等）选模型，远端未绑定模型仅作候选。
+- 模型优先路由与全模型兜底：本地 `config.toml` 固定模型与 Harness 绑定，支持 `fallback_harness` / `fallback_carrier_model` 及 `run` / `plan --harness <name>` 显式切换兜底载体（如 `grok`）；UGW profiles 提供在线能力与任务类型档位映射，远端未绑定模型仅作候选。
 - 隔离执行模式：
   - `A1`：只读评审、调研，禁用写入工具；
   - `A2`：临时 worktree 中可验证评审；
@@ -17,7 +17,8 @@
 ## 环境要求
 
 - Python >= 3.11，Core CLI 无第三方运行时依赖（仅测试使用 `pytest`）。
-- 所选模型对应的宿主 CLI 位于 `PATH`（`grok`、`claude` 或 `step`）。
+- 所选模型对应的宿主 CLI 位于 `PATH`（`grok`、`claude`、`step` 或 `tianshu` / 兼容别名 `rivet`）。
+- 使用 `tianshu`（`tianshu-harness`）载体时需满足 `Node.js ^24.22.1 || ^26.12.1`；因无头模式缺少命令行只读工具隔离参数，`A1` / `ResumeA1` 会显式拒绝（改用隔离 worktree `A2` 或 `--harness grok` 兜底）。
 
 ## 首次配置
 

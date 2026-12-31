@@ -1,31 +1,79 @@
 # Copy to the path selected by SUBAGENT_DISPATCH_CONFIG or the user config directory.
 # Never commit real credentials. Use api_key_file or inject the key outside the repository.
+#
+# Unified UGW two-layer vocabulary:
+# - Capability tags (9): coding, review, arch, debug, theory, math, research, long-context, fast
+# - Task types (13): bugfix, reproduction, triage, scout, analysis, deep-review, formal-spec,
+#                    proof, writing-zh, writing-en, data-analysis, retrospective, quick-check
 [ugw]
 base_url = "https://ugw.example.invalid"
 api_key = "${UGW_API_KEY}"
 # api_key_file = "${UGW_API_KEY_FILE}"
 timeout_sec = 10
 
-[models.cloud-coding]
-harness = "grok"
-carrier_model = "coding-model"
+[models.cloud-step]
+harness = "step"
+carrier_model = "ugw/step-5"
+fallback_harness = "grok"
+fallback_carrier_model = "step-5"
 source = "ugw"
-tags = ["coding", "review"]
-default_effort = "high"
+tags = ["coding", "long-context", "review", "arch", "reproduction", "analysis", "writing-en"]
+default_effort = "medium"
 timeout_sec = 1800
-efforts = { medium = ["coding"], high = ["review", "arch"] }
-notes = "UGW-backed coding carrier."
+efforts = { medium = ["coding"], high = ["reproduction"], xhigh = ["review", "analysis"], max = ["arch", "deep-review", "analysis"] }
+notes = "Primary coding and long-context deep-review model via StepCode + UGW; --harness grok fallback."
 
 [models.cloud-reasoning]
 harness = "claude"
-carrier_model = "reasoning-model"
-tags = ["arch", "review"]
+carrier_model = "glm-5.4"
+fallback_harness = "grok"
+fallback_carrier_model = "glm-5.4"
+source = "ugw"
+tags = ["theory", "math", "arch", "review", "formal-spec"]
+default_effort = "high"
+timeout_sec = 1200
+efforts = { high = ["review", "arch", "formal-spec"], xhigh = ["math", "proof"] }
+notes = "Theory, math, formal-spec, and architecture lead reviewer via Claude Code + UGW."
+
+[models.cloud-fast]
+harness = "claude"
+carrier_model = "glm-5.3-flash"
+fallback_harness = "grok"
+fallback_carrier_model = "glm-5.3-flash"
+source = "ugw"
+tags = ["fast", "triage", "scout", "quick-check", "writing-zh"]
+default_effort = "medium"
+timeout_sec = 600
+efforts = { medium = ["triage", "scout", "quick-check", "writing-zh"] }
+notes = "Fast triage, ZH drafting, and Verifier Quick-Check Gate via Claude Code + UGW."
+
+[models.cloud-deepseek]
+harness = "tianshu"
+carrier_model = "ugw:deepseek-flash"
+fallback_harness = "grok"
+fallback_carrier_model = "deepseek-flash"
+source = "ugw"
+tags = ["debug", "coding", "review", "fast", "bugfix", "triage", "analysis"]
+default_effort = "high"
+timeout_sec = 900
+efforts = { medium = ["triage", "coding"], high = ["debug", "bugfix", "review", "analysis"] }
+notes = "DeepSeek CVM collaborator via tianshu-harness (A2/B2/ResumeB; Node.js ^24.22.1 || ^26.12.1); --harness grok for A1/schema/max-turns fallback."
+
+[models.cloud-research-data]
+harness = "grok"
+carrier_model = "sage-s2.1-flash"
+source = "ugw"
+tags = ["research", "data-analysis", "retrospective", "writing-zh"]
+default_effort = "high"
+timeout_sec = 1200
+efforts = { medium = ["writing-zh", "retrospective"], high = ["research", "data-analysis"] }
+notes = "Research-only data analysis and experiment retrospective (not for routine engineering review)."
 
 [models.local-step]
 harness = "step"
 carrier_model = "step/example-model"
 source = "direct"
-tags = ["coding", "offline"]
+tags = ["coding", "fast"]
 default_effort = "medium"
 auth_check = ["step", "auth", "check", "--json"]
 
@@ -33,3 +81,9 @@ auth_check = ["step", "auth", "check", "--json"]
 # [harnesses.grok.env]
 # HTTPS_PROXY = "http://proxy.example.invalid:7890"
 # NO_PROXY = "localhost,.example.invalid"
+#
+# [harnesses.tianshu.env]
+# RIVET_TOOL_PRESET = "minimal"
+# RIVET_HEADLESS_MAX_TURNS = "30"
+# RIVET_STREAM_RESULT_MAX = "8000"
+# RIVET_LEAN = "1"

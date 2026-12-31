@@ -498,3 +498,127 @@ def test_step_b2_preserves_dirty_worktree_and_reports_done_err_on_nonzero_exit(t
     assert worktree.exists()
     assert (worktree / "fixed.txt").read_text(encoding="utf-8") == "preserved"
     subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=repo, check=False, capture_output=True)
+
+
+def test_run_and_plan_harness_override_uses_fallback_and_effective_env(tmp_path):
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ugw]\nbase_url = "https://ugw.example.invalid"\napi_key = "test-key"\ntimeout_sec = 5\n\n'
+        '[models.deepseek-flash]\n'
+        'harness = "tianshu"\n'
+        'carrier_model = "ugw:deepseek-flash"\n'
+        'fallback_harness = "grok"\n'
+        'fallback_carrier_model = "deepseek-flash"\n'
+        'timeout_sec = 45\n\n'
+        '[harnesses.tianshu.env]\n'
+        'RIVET_TOOL_PRESET = "minimal"\n\n'
+        '[harnesses.grok.env]\n'
+        'HTTPS_PROXY = "http://grok-proxy.example.invalid:7890"\n',
+        encoding="utf-8",
+    )
+    env = isolated_env(tmp_path, tmp_path, cfg_path)
+
+    # run --dry-run --harness grok switches to fallback carrier, carrier_model, and effective harness env.
+    res_fb = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "run",
+            "--model", "deepseek-flash", "--harness", "grok", "--mode", "A1",
+            "--slug", "fb-a1", "--no-skill", "--prompt-text", "review", "--dry-run", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert res_fb.returncode == 0, res_fb.stdout + res_fb.stderr
+    fb_data = json.loads(res_fb.stdout)["data"]
+    assert fb_data["carrier"] == "grok"
+    assert fb_data["model"] == "deepseek-flash"
+    assert fb_data["spec"]["carrier"] == "grok"
+    assert fb_data["spec"]["model_id"] == "deepseek-flash"
+    assert fb_data["spec"]["env"].get("HTTPS_PROXY") == "http://grok-proxy.example.invalid:7890"
+    assert "RIVET_TOOL_PRESET" not in fb_data["spec"]["env"]
+
+    # run --dry-run --harness tianshu explicitly selects primary harness and primary env.
+    res_primary = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "run",
+            "--model", "deepseek-flash", "--harness", "tianshu", "--mode", "A2",
+            "--slug", "pri-a2", "--no-skill", "--prompt-text", "review", "--dry-run", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert res_primary.returncode == 0, res_primary.stdout + res_primary.stderr
+    pri_data = json.loads(res_primary.stdout)["data"]
+    assert pri_data["carrier"] == "tianshu"
+    assert pri_data["model"] == "ugw:deepseek-flash"
+    assert pri_data["spec"]["env"].get("RIVET_TOOL_PRESET") == "minimal"
+    assert "HTTPS_PROXY" not in pri_data["spec"]["env"]
+
+    # Unsupported --harness exits 2 and reports allowed primary + fallback harnesses.
+    res_bad = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "run",
+            "--model", "deepseek-flash", "--harness", "claude", "--mode", "A1",
+            "--slug", "bad-h", "--no-skill", "--prompt-text", "review", "--dry-run", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert res_bad.returncode == 2
+    bad_msg = json.loads(res_bad.stdout)["error"]["message"]
+    assert "tianshu" in bad_msg and "grok" in bad_msg
+
+    # plan --harness without --carrier uses fallback harness and fallback_carrier_model.
+    res_plan = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "plan",
+            "--model", "deepseek-flash", "--harness", "grok", "--mode", "A1",
+            "--dir", str(tmp_path), "--slug", "plan-fb", "--prompt-text", "hi", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert res_plan.returncode == 0, res_plan.stdout + res_plan.stderr
+    plan_data = json.loads(res_plan.stdout)["data"]
+    assert plan_data["carrier"] == "grok"
+    assert plan_data["model_id"] == "deepseek-flash"
+
+    # plan --harness with unsupported harness exits 2.
+    res_plan_bad = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "plan",
+            "--model", "deepseek-flash", "--harness", "step", "--mode", "A1",
+            "--dir", str(tmp_path), "--slug", "plan-bad", "--prompt-text", "hi", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=10,
+    )
+    assert res_plan_bad.returncode == 2
+    plan_bad_msg = json.loads(res_plan_bad.stdout)["error"]["message"]
+    assert "tianshu" in plan_bad_msg and "grok" in plan_bad_msg
+
+
+def test_doctor_checks_fallback_harness_binaries_and_tianshu_node(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ugw]\nbase_url = "https://ugw.example.invalid"\napi_key = "test-key"\n\n'
+        '[models.glm]\nharness = "claude"\nfallback_harness = "grok"\n\n'
+        '[models.alt]\nharness = "grok"\nfallback_harness = "tianshu"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path)
+    monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c: {"models": [], "warnings": []})
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    tianshu_bin = fake_bin / ("tianshu.cmd" if os.name == "nt" else "tianshu")
+    tianshu_bin.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        doctor_module.shutil,
+        "which",
+        lambda name: str(tianshu_bin) if name == "tianshu" else (f"/fake/{name}" if name in {"claude", "grok", "node"} else None),
+    )
+    monkeypatch.setattr(
+        doctor_module.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="v24.24.0\n", stderr=""),
+    )
+    payload, code = doctor_module.doctor()
+    check_names = {item["name"] for item in payload["checks"]}
+    assert code == 0 and payload["ok"] is True
+    assert {"binary:claude", "binary:grok", "binary:tianshu", "runtime:tianshu-node"}.issubset(check_names)

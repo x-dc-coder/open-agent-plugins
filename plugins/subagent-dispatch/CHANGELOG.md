@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+
+- 新增 `tianshu`（`tianshu-harness` / `rivet` CLI）无头载体驱动：支持 `--stream-json --result-details` 全事件归一化、`outcome` 终态与 `extract` 摘要、Node.js `^24.22.1 || ^26.12.1` 运行时门槛检查、`A1`/`ResumeA1` 只读硬拒绝（`UnsafeModeError`）、外置 `A2`/`B2` worktree 管理、长/多行 Prompt 落盘短引导语传递与 `RIVET_*` 非密钥环境变量白名单。
+- 新增模型配置 `fallback_harness` / `fallback_carrier_model` 及 `run` / `plan` 的 `--harness` 显式覆写能力（自动切换实际生效载体的 `carrier_model` 与 `[harnesses.<effective>.env]`），`doctor` 同步覆盖兜底载体二进制与 `tianshu` Node 门槛检查。
+- 深化 `TianshuDriver` 与非原生 worktree 观测：默认附加 `--profile lean` 与 6 项副作用抑制环境变量（可被调用方覆写），`A2`/`B2` 隔离 worktree 均透传 `--dangerously-skip-permissions`（保留 `B1`/`ResumeB` 审批受阻拦截），侧车记录 `worktree_head_changed`（越权提交告警）与 `worktree_rivet_dirty`，`run --json` 顶层摘要透出 `outcome`，`--dry-run` 零写盘输出 `planned_prompt_file` 预览。
+
 ### Fixed
 
 - 修正 Step worktree 前置命令与失败回滚目录，补齐 Windows cmd 包装参数安全。

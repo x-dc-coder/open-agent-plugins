@@ -19,9 +19,9 @@
 | 命令 | 关键参数 | 行为 |
 | --- | --- | --- |
 | `models` | `--offline`、`--capability`、`--tag`、`--harness`、`--available-only` | 合并本地与 UGW profiles |
-| `doctor` | 无 | 只读检查配置、UGW、绑定 Harness 与 `auth_check` |
-| `run` | `--model`、`--mode`、`--slug`、`--dir`、`--skill`（可重复）/ `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--soft-timeout-ratio`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
-| `plan` | `--model`、可选 `--carrier`、模式与 prompt 参数 | 构建纯数据 ExecutionPlan；有配置时按模型推导 Harness |
+| `doctor` | 无 | 只读检查配置、UGW、绑定主载体与兜底载体 Harness 及 `auth_check` |
+| `run` | `--model`、可选 `--harness`、`--mode`、`--slug`、`--dir`、`--skill`（可重复）/ `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--soft-timeout-ratio`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
+| `plan` | `--model`、可选 `--carrier` / `--harness`、模式与 prompt 参数 | 构建纯数据 ExecutionPlan；未传 `--carrier` 时按模型配置与 `--harness` 推导载体与载体模型 |
 | `extract` | `--jsonl` 或 `--dir` + `--slug`、`--out` | 写 Markdown 元数据与最终结果 |
 | `status` | `--dir`、`--names`、`--stall-seconds`、thinking/日志阈值 | 只读状态快照 |
 | `wait` | `status` 参数 + `--poll-seconds`、`--max-wait-seconds`、`--tail-lines` | 并发等待；0/3/4 对应全部终态/部分异常/超时 |
@@ -65,7 +65,7 @@ python -S <PLUGIN_ROOT>/lib/cli.py run --model <model-id> --mode A2 --slug <slug
 
 软阈值在轮询循环中与 thinking 阈值检测正交执行：当 `soft_timeout_ratio > 0`、子进程仍在运行、尚未收到 result 且 `elapsed >= timeout_seconds * soft_timeout_ratio` 时，仅一次性置 `soft_timeout_warned=true` 并记录 `soft_timeout_at`，立即刷新侧车；非 `--quiet` 时向 stderr 输出含 `SOFT_TIMEOUT` 的进度告警行。软阈值不终止进程、不重复触发；只有到达硬上限才终止进程树并写 `ABORTED_NO_RESULT` / `timed_out=true`，退出 4，同时保留 `soft_timeout_*` 字段以区分是否曾触发软阈值。
 
-诚实约束：当前 `grok`、`claude`、`step` 三个载体的 `CarrierDriver.supports_live_request` 均为 `false`，不支持运行中实时注入指令；软阈值仅做侧车记录、stderr 告警与 `status` / `wait` 的 `SOFT_TIMEOUT` 告警，不会向子代理注入任何指令。驱动基类预留 `request_wrap_up()` 扩展点供后续支持实时注入的载体实现。
+诚实约束：当前 `grok`、`claude`、`step`、`tianshu` 四个载体的 `CarrierDriver.supports_live_request` 均为 `false`，不支持运行中实时注入指令；软阈值仅做侧车记录、stderr 告警与 `status` / `wait` 的 `SOFT_TIMEOUT` 告警，不会向子代理注入任何指令。驱动基类预留 `request_wrap_up()` 扩展点供后续支持实时注入的载体实现。
 
 `alerts` 中的 `SOFT_TIMEOUT` 为高水位证据留存标记：活跃任务携带该告警时 `wait` 返回 `PARTIAL_ANOMALY`（3）；任务已终态 `DONE_OK` 时 `wait` 仍返回 `ALL_TERMINAL`（0），并在结果任务行的 `alerts` 中保留 `SOFT_TIMEOUT`。
 
@@ -83,6 +83,8 @@ timeout_sec = 10
 [models.coding]
 harness = "grok"
 carrier_model = "coding-model"
+# fallback_harness = "grok"
+# fallback_carrier_model = "coding-model"
 source = "ugw"
 tags = ["coding", "review"]
 default_effort = "high"
@@ -94,7 +96,18 @@ notes = "Local binding and fallback capabilities."
 
 `ugw.base_url` 必填且仅接受 HTTP(S)，尾部斜杠去除。`api_key` 与 `api_key_file` 可并存，非空 `api_key` 优先；文件支持 `~`、读取后 strip、上限 64KB。`timeout_sec` 默认 10 秒。
 
-每个 `[models.<id>]` 必须提供 `harness: grok|claude|step`。`carrier_model` 缺省为模型 ID；`source` 缺省 `ugw`，`direct` 表示直连本机 Harness。`tags` 与 `efforts` 为离线能力兜底；`default_effort` 与正整数 `timeout_sec`（默认 1800）提供本地兜底；`auth_check` 是只读探活命令数组；`notes` 为说明。可选 `[harnesses.<harness>.env]` 允许按载体注入非密钥白名单环境变量（如 `HTTPS_PROXY`、`NO_PROXY`、`ANTHROPIC_BASE_URL`），命令行 `--env` 优先级更高，密钥类键名被硬拒绝。
+每个 `[models.<id>]` 必须提供 `harness: grok|claude|step|tianshu`。`carrier_model` 缺省为模型 ID（`tianshu` 支持 `provider:model` 形式并自动拆分为 `--provider` 与 `--model`）；可选配置 `fallback_harness: grok|claude|step|tianshu` 与 `fallback_carrier_model`（未显式给定时默认等于 `carrier_model`；仅配置 `fallback_carrier_model` 而未配置 `fallback_harness` 报配置错误退出 2）。`run` 与未传 `--carrier` 的 `plan` 接受 `--harness <h>` 显式覆写：命中主 `harness` 使用 `carrier_model`，命中 `fallback_harness` 使用 `fallback_carrier_model` 并加载对应 `[harnesses.<effective_harness>.env]`，否则退出 2 并列出允许的主/兜底载体。`source` 缺省 `ugw`，`direct` 表示直连本机 Harness。`tags` 与 `efforts` 为离线能力兜底；`default_effort` 与正整数 `timeout_sec`（默认 1800）提供本地兜底；`auth_check` 是只读探活命令数组；`notes` 为说明。可选 `[harnesses.<harness>.env]` 允许按载体注入非密钥白名单环境变量（如 `HTTPS_PROXY`、`NO_PROXY`、`ANTHROPIC_BASE_URL`、`RIVET_HOME`、`RIVET_CONFIG_PATH`、`RIVET_TOOL_PRESET`、`RIVET_HEADLESS_MAX_TURNS`、`RIVET_STREAM_RESULT_MAX`、`RIVET_TELEMETRY_LITE`、`RIVET_FRAME_TELEMETRY`、`RIVET_NO_CROSS_SESSION`、`RIVET_TRUST_PROJECT`、`RIVET_NO_UPDATE_CHECK`、`RIVET_COMPUTER_USE`、`RIVET_LEAN`），命令行 `--env` 优先级更高，密钥类键名被硬拒绝。
+
+### `tianshu` 载体契约与平台边界
+
+- **依赖与健康检查**：`doctor` 同时收集所有模型的主 `harness` 与 `fallback_harness`（去重排序）；涉及 `tianshu` 时探测 `tianshu`（缺失时回退兼容别名 `rivet`）可执行文件，并强制校验 `Node.js ^24.22.1 || ^26.12.1`（优先探测与 `tianshu` 同目录的 sibling `node.exe`/`node`，对齐 npm shim 语义；不满足时 `runtime:tianshu-node` 失败并返回退出码 5）。
+- **精简配置与副作用隔离**：`TianshuDriver.build_spec()` 默认在 argv 中注入 `--profile lean`（跳过重型后台 distill/scout hooks），并通过 `setdefault` 注入 `RIVET_TELEMETRY_LITE=0`、`RIVET_FRAME_TELEMETRY=0`、`RIVET_NO_CROSS_SESSION=1`、`RIVET_TRUST_PROJECT=0`、`RIVET_NO_UPDATE_CHECK=1`、`RIVET_COMPUTER_USE=0`（调用方通过 `[harnesses.tianshu.env]` 或 `--env` 显式设置时优先生效）。
+- **只读硬边界**：`tianshu` 无头模式缺少命令行只读工具隔离参数，`A1` / `ResumeA1` 显式抛出 `UnsafeModeError`（退出码 2），严禁静默降级为可写；需只读验证评审时使用隔离 worktree 模式 `A2` 或通过 `--harness grok` 切至支持硬只读的载体。
+- **模式与审批**：`A2` / `B2` 生成外置 `git worktree add --detach` 前置命令并均在隔离 worktree 内透传 `--dangerously-skip-permissions`（避免 `A2` 复现与验证命令因无头审批误报 `blocked`）；`B1` / `ResumeB` 不透传该参数，保留无头 `onApprovalRequired -> false` 的受阻拦截语义并在 `warnings` 提示。新会话传 `--new`，恢复传 `-r <session-id>`；轮数上限通过 `RIVET_HEADLESS_MAX_TURNS` 注入。
+- **Worktree 越权与残留观测**：对于非原生 worktree 载体（`step` / `tianshu`），Runner 在 `pre_commands` 建好 worktree 后记录初始 `HEAD` SHA，子进程结束后核对当前 `HEAD` 与 `.rivet` 目录，向侧车写入 `worktree_head_changed`（`bool`）与 `worktree_rivet_dirty`（`bool`）；若 `worktree_head_changed=true` 则向 `warnings` 追加越权提交告警。
+- **事件流、摘要与提取**：固定携带 `--stream-json --result-details`；归一化覆盖 `system`/`init`、`text_delta`、`thinking_delta`（接入 `THINKING_RUNAWAY`）、`tool_use`、`tool_result`、`phase`、`worker`、`turn_complete`、`error`、`result`（含 `outcome`：`completed` 映射 `DONE_OK`，`partial` / `failed` / `incomplete` / `blocked` / `cancelled` 或非零退出码映射 `DONE_ERR`，`blocked` 置 `permission_error=true`）。`run --json` 顶层摘要 `run.outcome` 同步暴露结构化 `outcome`（含非 `DONE_OK` 终态）。`extract` 自动输出 `- Outcome:` 摘要并脱敏，无 `result` 时拼接 `text_delta` 回退 `INCOMPLETE_ASSISTANT_FALLBACK`。
+- **技能与长 Prompt**：沿用本插件 `--skill` / `--no-skill` 正文注入，不依赖 `tianshu` 原生插件或 `.claude/skills/` 扫描。`prompt_file` 以及 `run` 中超长（>1024 字符）或含换行的 `prompt_text` 统一落盘为 `.work/<slug>.merged.prompt.md`，仅通过 `-p "Read and follow all instructions in <path>."` 传递短引导语，规避 Windows `.cmd` 长度与转义风险；`--dry-run` 保持零写盘，同时在返回数据中给出 `planned_prompt_file` 并按预期路径预览 `spec`。
+- **平台验收边界**：`tianshu-harness` 官方主要在 macOS/Linux ARM64 完成原生沙箱验收，Windows 原生无轻量内核文件系统沙箱；跨平台使用需结合 `A2`/`B2` 隔离 worktree 与本插件验收门禁。
 
 ## UGW 合并与能力路由
 
@@ -115,5 +128,5 @@ notes = "Local binding and fallback capabilities."
 - B1 在目标 Git 仓库非空时默认拒绝；`--allow-dirty` 才显式绕过。
 - 超时终止进程树并写 `ABORTED_NO_RESULT` / `timed_out=true`，退出 4。
 - 账本追加到 `$XDG_STATE_HOME/agent-plugins/subagent-dispatch/history.jsonl`（默认 `~/.local/state/...`），使用有超时的锁文件。
-- Step 始终关闭 stdin；Claude 的 prompt 文件与短文本统一经 stdin 传递且不进入 argv；Grok 使用 `--prompt-file`。Windows `.cmd` / `.bat` 参数逐项引用并中和百分号展开，延迟展开关闭。
+- Step 与 Tianshu 始终关闭 stdin；Claude 的 prompt 文件与短文本统一经 stdin 传递且不进入 argv；Grok 使用 `--prompt-file`；Tianshu 对文件及长/多行 prompt 落盘后以短引导语经 `-p` 传递。Windows `.cmd` / `.bat` 参数逐项引用并中和百分号展开，延迟展开关闭。
 - Windows `.cmd` / `.bat` 通过 COMSPEC 参数数组启动，禁用 `shell=True`。

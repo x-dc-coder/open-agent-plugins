@@ -33,9 +33,21 @@ _CLAUDE_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 _ALLOWED_ENV_KEYS = {
     "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK", "STEP_BASE_URL",
+    "RIVET_HOME", "RIVET_CONFIG_PATH", "RIVET_TOOL_PRESET", "RIVET_HEADLESS_MAX_TURNS", "RIVET_STREAM_RESULT_MAX",
+    "RIVET_TELEMETRY_LITE", "RIVET_FRAME_TELEMETRY", "RIVET_NO_CROSS_SESSION",
+    "RIVET_TRUST_PROJECT", "RIVET_NO_UPDATE_CHECK", "RIVET_COMPUTER_USE", "RIVET_LEAN",
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
+_TIANSHU_DEFAULT_ENV = {
+    "RIVET_TELEMETRY_LITE": "0",
+    "RIVET_FRAME_TELEMETRY": "0",
+    "RIVET_NO_CROSS_SESSION": "1",
+    "RIVET_TRUST_PROJECT": "0",
+    "RIVET_NO_UPDATE_CHECK": "1",
+    "RIVET_COMPUTER_USE": "0",
+}
+_TIANSHU_INLINE_PROMPT_LIMIT = 1024
 _STEP_A1_TOOLS = "read,grep,find,ls"
 _STEP_A1_DENY = "write,edit,bash,powershell"
 _STEP_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -84,9 +96,10 @@ def is_thinking_event(payload: dict[str, Any]) -> bool:
 
 def _is_progress_event_type(etype: Any) -> bool:
     name = _thinking_marker(etype)
-    return name in {"user", "result", "agent_end", "system", "session", "tool_call"} or name.startswith(
-        ("tool_call_", "tool_execution_")
-    )
+    return name in {
+        "user", "result", "agent_end", "system", "session", "tool_call",
+        "tool_use", "tool_result", "phase", "worker", "turn_complete",
+    } or name.startswith(("tool_call_", "tool_execution_"))
 
 
 class DriverError(ValueError):
@@ -107,7 +120,11 @@ def escape_cmd_argument(argument: str) -> str:
 
 def resolve_executable(binary: str, *arguments: str) -> list[str]:
     resolved = shutil.which(binary)
+    if not resolved and binary == "tianshu":
+        resolved = shutil.which("rivet")
     if not resolved:
+        if binary == "tianshu":
+            raise DependencyError("缺少载体二进制 'tianshu'（或兼容别名 'rivet'）；请先安装 tianshu-harness CLI（需要 Node.js ^24.22.1 || ^26.12.1）并确认已加入 PATH")
         raise DependencyError(f"缺少载体二进制 {binary!r}；请先安装 {binary} CLI 并确认已加入 PATH")
     if os.name == "nt" and Path(resolved).suffix.lower() in {".cmd", ".bat"}:
         command = " ".join(escape_cmd_argument(item) for item in (resolved, *arguments))
@@ -281,7 +298,9 @@ class CarrierDriver:
         paths = _derived_paths(plan)
         status = _base_status(plan, paths)
         result_text = ""
+        text_deltas: list[str] = []
         blocked_terminated = False
+        max_turn: int | None = None
         for raw in lines:
             raw = raw.strip()
             if not raw:
@@ -300,6 +319,10 @@ class CarrierDriver:
                 status["model"] = ev["model"]
             if ev.get("assistant_turn"):
                 status["assistant_turn_count"] += 1
+            if isinstance(ev.get("turn"), int) and not isinstance(ev.get("turn"), bool) and ev["turn"] > 0:
+                max_turn = max(max_turn or 0, ev["turn"])
+            if ev.get("text_delta"):
+                text_deltas.append(str(ev["text_delta"]))
             if ev.get("assistant_text"):
                 result_text = str(ev["assistant_text"])
             if ev.get("has_result"):
@@ -312,6 +335,10 @@ class CarrierDriver:
                     status["max_turns_reached"] = True
                 if ev.get("result_text"):
                     result_text = str(ev["result_text"])
+                if isinstance(ev.get("outcome"), dict):
+                    status["outcome"] = ev["outcome"]
+            if ev.get("max_turns_reached"):
+                status["max_turns_reached"] = True
             if ev.get("error_text"):
                 status["last_error"] = str(ev["error_text"])[:300]
             if ev.get("permission_error"):
@@ -334,9 +361,14 @@ class CarrierDriver:
             derived = "ABORTED_NO_RESULT"
             status["aborted_without_result"] = True
 
-        if status["num_turns"] is None and status["assistant_turn_count"] > 0:
-            status["num_turns"] = status["assistant_turn_count"]
+        if status["num_turns"] is None:
+            if max_turn is not None:
+                status["num_turns"] = max_turn
+            elif status["assistant_turn_count"] > 0:
+                status["num_turns"] = status["assistant_turn_count"]
         status["derived_state"] = derived
+        if not result_text and text_deltas:
+            result_text = "".join(text_deltas)
         if result_text:
             status["result_preview"] = result_text[:500]
         return status
@@ -666,10 +698,202 @@ class StepDriver(PiLikeDriver):
         return spec
 
 
+class TianshuDriver(CarrierDriver):
+    """Driver targeting tianshu-harness (`tianshu` / `rivet` CLI)."""
+
+    name = "tianshu"
+    binary = "tianshu"
+    supports_native_worktree = False
+    supports_max_turns = True
+    supports_live_request = False
+
+    def build_spec(self, plan: ExecutionPlan) -> dict[str, Any]:
+        plan.validate()
+        if plan.mode in READ_ONLY_MODES:
+            raise UnsafeModeError(
+                "tianshu 无头 CLI 缺乏强制只读工具隔离参数，无法保证 A1/ResumeA1 只读硬边界；"
+                "请改用隔离 worktree 模式 A2 或支持硬只读的载体（grok/claude/step）"
+            )
+        if plan.add_dir:
+            raise DriverError("无头 tianshu CLI 不支持 --add-dir，请改用 cwd")
+        paths = _derived_paths(plan)
+        warnings: list[str] = []
+        pre_commands: list[list[str]] = []
+        wt = _worktree_slug(plan)
+        effective_cwd = plan.cwd
+        if wt:
+            wt_dir = str(Path(plan.cwd or ".") / ".worktrees" / wt)
+            pre_commands.append(["git", "worktree", "add", "--detach", wt_dir, "HEAD"])
+            effective_cwd = wt_dir
+            warnings.append("tianshu 无原生 -w 参数；已生成外置 git worktree add pre_commands，协调器需在结束后清理")
+
+        argv: list[str] = [self.binary]
+        if ":" in plan.model:
+            provider, model_id = plan.model.split(":", 1)
+            if provider.strip() and model_id.strip():
+                argv += ["--provider", provider.strip(), "--model", model_id.strip()]
+            else:
+                argv += ["--model", plan.model]
+        else:
+            argv += ["--model", plan.model]
+
+        argv += ["--profile", "lean", "--stream-json", "--result-details"]
+        if plan.mode in WORKTREE_MODES:
+            argv += ["--dangerously-skip-permissions"]
+        else:
+            warnings.append(
+                f"{plan.mode} 未透传 --dangerously-skip-permissions；无头模式下触发审批将直接拦截并返回 blocked"
+            )
+
+        if plan.resume_session_id:
+            argv += ["-r", plan.resume_session_id]
+        else:
+            argv += ["--new"]
+
+        if plan.reasoning_effort:
+            warnings.append(
+                f"tianshu CLI 不支持 --reasoning-effort={plan.reasoning_effort!r}，推理档位由 provider/model 配置决定，已忽略"
+            )
+        if plan.json_schema:
+            warnings.append("tianshu CLI 不支持 --json-schema，已忽略")
+
+        if plan.prompt_file:
+            prompt = f"Read and follow all instructions in {plan.prompt_file}."
+        else:
+            prompt = plan.prompt_text
+            if len(prompt) > _TIANSHU_INLINE_PROMPT_LIMIT or "\n" in prompt or "\r" in prompt:
+                warnings.append(
+                    "tianshu -p 仅接受 argv 字符串；正式 run 将把长/多行 prompt 落盘到 .work/<slug>.merged.prompt.md 并以短引导语传递"
+                )
+        argv += ["-p", prompt]
+
+        env = dict(plan.extra_env)
+        for key, value in _TIANSHU_DEFAULT_ENV.items():
+            env.setdefault(key, value)
+        if "RIVET_HEADLESS_MAX_TURNS" not in env:
+            default_turns = 30 if plan.mode == "A2" else 45 if plan.mode == "B1" else 50 if plan.mode == "B2" else 5
+            env["RIVET_HEADLESS_MAX_TURNS"] = str(plan.max_turns or default_turns)
+
+        return {
+            "carrier": self.name,
+            "mode": plan.mode,
+            "argv": argv,
+            "cwd": effective_cwd or "",
+            "env": env,
+            "pre_commands": pre_commands,
+            "worktree_slug": wt,
+            "paths": paths,
+            "timeout_seconds": plan.timeout_seconds,
+            "warnings": warnings,
+            "stdin_mode": "devnull",
+            "model_id": plan.model,
+        }
+
+    @staticmethod
+    def _compact_outcome(outcome: dict[str, Any]) -> dict[str, Any]:
+        fields = (
+            "status", "verification", "completedTools", "failedTools",
+            "partialTools", "modelRetries", "reason",
+        )
+        return {key: outcome[key] for key in fields if key in outcome and outcome[key] is not None}
+
+    def normalize_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        etype = payload.get("type")
+        subtype = payload.get("subtype")
+        out: dict[str, Any] = {
+            "event_type": etype,
+            "session_id": payload.get("session_id"),
+            "model": payload.get("model"),
+            "progress": False,
+            "thinking": is_thinking_event(payload),
+        }
+        if etype == "system":
+            if subtype == "init" or payload.get("session_id"):
+                out["progress"] = True
+        elif etype == "text_delta":
+            text = payload.get("text")
+            if isinstance(text, str) and text:
+                out["text_delta"] = text
+                out["progress"] = True
+        elif etype == "thinking_delta":
+            out["thinking"] = True
+            out["progress"] = False
+        elif etype == "tool_use":
+            out["progress"] = True
+        elif etype == "tool_result":
+            out["progress"] = True
+            if payload.get("isError"):
+                msg = str(payload.get("result") or "")
+                if msg:
+                    out["error_text"] = msg
+                if any(token in msg.lower() for token in ("permission", "approval", "blocked", "denied")):
+                    out["permission_error"] = True
+        elif etype == "phase":
+            out["progress"] = True
+            reason = str(payload.get("reason") or "")
+            if payload.get("phase") == "stop-reason" and re.search(r"(?i)max[_ -]?turns|turn[_ -]?limit", reason):
+                out["max_turns_reached"] = True
+        elif etype == "worker":
+            out["progress"] = True
+            worker_status = _thinking_marker(payload.get("status"))
+            if worker_status == "blocked":
+                out["permission_error"] = True
+                out["error_text"] = str(payload.get("failure_reason") or "worker blocked")
+        elif etype == "turn_complete":
+            out["assistant_turn"] = True
+            out["progress"] = True
+            turn = payload.get("turn")
+            if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0:
+                out["turn"] = turn
+        elif etype == "error":
+            msg = str(payload.get("error") or payload.get("message") or "")
+            out["error_text"] = msg
+            if any(token in msg.lower() for token in ("permission", "approval", "blocked", "denied")):
+                out["permission_error"] = True
+        elif etype == "result":
+            raw_outcome = payload.get("outcome")
+            outcome = raw_outcome if isinstance(raw_outcome, dict) else None
+            outcome_status = _thinking_marker(outcome.get("status")) if outcome else ""
+            raw_result = payload.get("result") if isinstance(payload.get("result"), str) else ""
+            outcome_answer = str(outcome.get("answer") or "") if outcome else ""
+            reason_text = str(outcome.get("reason") or "") if outcome else ""
+            is_err = bool(payload.get("is_error")) or _thinking_marker(subtype) == "error"
+            if outcome_status:
+                is_err = is_err or outcome_status != "completed"
+            max_turns = ("max_turns" in _thinking_marker(subtype)) or bool(
+                re.search(r"(?i)max[_ -]?turns|turn[_ -]?limit", reason_text or raw_result)
+            )
+            result_text = raw_result
+            if outcome_answer.strip() and (not result_text.strip() or result_text.strip() == f"Run {outcome_status}"):
+                result_text = outcome_answer
+            out.update({
+                "has_result": True,
+                "progress": True,
+                "is_error": is_err,
+                "subtype": outcome_status or subtype,
+                "num_turns": payload.get("num_turns"),
+                "duration_ms": payload.get("duration_ms"),
+                "max_turns_reached": max_turns,
+                "result_text": result_text,
+            })
+            if outcome is not None:
+                out["outcome"] = self._compact_outcome(outcome)
+            if outcome_status == "blocked":
+                out["permission_error"] = True
+                out["blocked_terminated"] = True
+                out["error_text"] = reason_text or raw_result or "Run blocked"
+            elif is_err:
+                out["error_text"] = reason_text or raw_result or (f"Run {outcome_status}" if outcome_status else "Run error")
+        if _is_progress_event_type(etype) and not out["thinking"]:
+            out["progress"] = True
+        return out
+
+
 DRIVERS: dict[str, CarrierDriver] = {
     "grok": GrokDriver(),
     "claude": ClaudeDriver(),
     "step": StepDriver(),
+    "tianshu": TianshuDriver(),
 }
 
 

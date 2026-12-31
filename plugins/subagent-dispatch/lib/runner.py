@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib.config import Config, load_config
+from lib.config import Config, ConfigError, load_config, resolve_model_harness
 from lib.drivers import DependencyError, DriverError, ExecutionPlan, command_line, get_driver, resolve_executable
 from lib.extract import extract
 from lib.monitor import process_alive
@@ -96,13 +96,15 @@ def _apply_event(driver, status: dict[str, Any], event: dict[str, Any], now: flo
     if event.get("assistant_text"):
         status["result_preview"] = str(event["assistant_text"])[:500]
     if event.get("has_result"):
-        for key in ("is_error", "result_subtype", "duration_ms", "max_turns_reached"):
+        for key in ("is_error", "result_subtype", "duration_ms", "max_turns_reached", "outcome"):
             if key in event:
                 status[key] = event[key]
+        if event.get("subtype") is not None:
+            status["result_subtype"] = event["subtype"]
         status["has_result"] = True
         if event.get("result_text"):
             status["result_preview"] = str(event["result_text"])[:500]
-    for key in ("error_text", "permission_error"):
+    for key in ("error_text", "permission_error", "max_turns_reached"):
         if event.get(key):
             status["last_error" if key == "error_text" else key] = event[key]
     if event.get("thinking") and not event.get("progress"):
@@ -210,6 +212,14 @@ def run(args) -> tuple[dict[str, Any], int]:
         _preflight(args, Path(args.dir or "."), message)
         raise RunnerError(message)
     model_cfg = cfg.models[model_id]
+    try:
+        effective_harness, effective_carrier_model = resolve_model_harness(
+            model_id, model_cfg, getattr(args, "harness", "")
+        )
+    except ConfigError as exc:
+        message = str(exc)
+        _preflight(args, Path(args.dir or "."), message)
+        raise RunnerError(message, 2) from exc
     cwd = Path(args.cwd or os.getcwd()).resolve()
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     directory = Path(args.dir).expanduser() if args.dir else cwd / "skills-output" / "subagent-dispatch" / "subagent-dispatch" / timestamp
@@ -235,11 +245,11 @@ def run(args) -> tuple[dict[str, Any], int]:
         _preflight(args, directory, message)
         raise RunnerError(message) from exc
     timeout = args.timeout_seconds if args.timeout_seconds is not None else model_cfg.get("timeout_sec") or 1800
-    harness_env = cfg.harnesses.get(model_cfg["harness"], {}).get("env", {})
+    harness_env = cfg.harnesses.get(effective_harness, {}).get("env", {})
     merged_env = {**harness_env, **_env(args.env)}
     plan = ExecutionPlan(
-        carrier=model_cfg["harness"], mode=args.mode, slug=args.slug, out_dir=str(directory),
-        model=model_cfg["carrier_model"], prompt_file=args.prompt_file or "", prompt_text=args.prompt_text,
+        carrier=effective_harness, mode=args.mode, slug=args.slug, out_dir=str(directory),
+        model=effective_carrier_model, prompt_file=args.prompt_file or "", prompt_text=args.prompt_text,
         cwd=str(cwd), reasoning_effort=args.reasoning_effort or model_cfg.get("default_effort", ""),
         max_turns=args.max_turns, resume_session_id=args.resume, json_schema=args.json_schema,
         timeout_seconds=timeout, extra_env=merged_env,
@@ -249,18 +259,40 @@ def run(args) -> tuple[dict[str, Any], int]:
         spec = driver.build_spec(plan)
     except DriverError as exc:
         raise RunnerError(str(exc), 5 if isinstance(exc, DependencyError) else 2) from exc
+    merged_path = directory / ".work" / f"{args.slug}.merged.prompt.md"
     if args.dry_run:
-        return {"dry_run": True, "model_id": model_id, "model": model_cfg["carrier_model"], "carrier": plan.carrier,
-                "skills": [{"name": item.name, "path": str(item.path)} for item in skills], "dir": str(directory), "spec": spec}, 0
+        dry_payload: dict[str, Any] = {
+            "dry_run": True,
+            "model_id": model_id,
+            "model": effective_carrier_model,
+            "carrier": plan.carrier,
+            "skills": [{"name": item.name, "path": str(item.path)} for item in skills],
+            "dir": str(directory),
+            "spec": spec,
+        }
+        if _needs_tianshu_prompt_file(plan, skills):
+            preview_plan = ExecutionPlan(
+                carrier=plan.carrier, mode=plan.mode, slug=plan.slug, out_dir=plan.out_dir,
+                model=plan.model, prompt_file=str(merged_path), prompt_text="",
+                cwd=plan.cwd, reasoning_effort=plan.reasoning_effort, max_turns=plan.max_turns,
+                resume_session_id=plan.resume_session_id, json_schema=plan.json_schema,
+                timeout_seconds=plan.timeout_seconds, extra_env=dict(plan.extra_env),
+            )
+            dry_payload["spec"] = driver.build_spec(preview_plan)
+            dry_payload["planned_prompt_file"] = str(merged_path)
+        return dry_payload, 0
     directory.mkdir(parents=True, exist_ok=True)
     status_path = directory / f"{args.slug}.jsonl.status.json"
     jsonl_path = directory / f"{args.slug}.jsonl"
     stderr_path = directory / f"{args.slug}.jsonl.stderr.log"
-    merged_path = directory / ".work" / f"{args.slug}.merged.prompt.md"
     for old_log in (jsonl_path, stderr_path, directory / f"{args.slug}.debug.log"):
         old_log.unlink(missing_ok=True)
     if skills:
         merged_path = merge_skills_into_prompt(prompt_text, skills, merged_path)
+        plan.prompt_file, plan.prompt_text = str(merged_path), ""
+        spec = driver.build_spec(plan)
+    elif _needs_tianshu_prompt_file(plan, skills):
+        atomic_write_text(merged_path, plan.prompt_text)
         plan.prompt_file, plan.prompt_text = str(merged_path), ""
         spec = driver.build_spec(plan)
     status_path.unlink(missing_ok=True)
@@ -289,12 +321,13 @@ def run(args) -> tuple[dict[str, Any], int]:
     if not quiet:
         _emit_progress(args.slug, status, started, cfg.secrets, state="STARTING")
     worktree_path: Path | None = None
+    initial_worktree_head: str | None = None
     process: subprocess.Popen | None = None
     lines: list[str] = []
     timed_out = False
     execution_failed = False
     try:
-        if spec.get("worktree_slug") and plan.carrier == "step":
+        if spec.get("worktree_slug") and not driver.supports_native_worktree:
             worktree_path = Path(spec["cwd"])
             status["worktree_path"] = str(worktree_path)
         repository_root = Path(plan.cwd or ".").resolve()
@@ -304,6 +337,8 @@ def run(args) -> tuple[dict[str, Any], int]:
             subprocess.run(command_line(resolve_executable(command[0], *command[1:])),
                            cwd=repository_root, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        if worktree_path is not None and worktree_path.exists():
+            initial_worktree_head = _worktree_head(worktree_path)
         argv = resolve_executable(spec["argv"][0], *spec["argv"][1:])
         stdin_data = None
         if spec.get("stdin_mode") in {"prompt", "prompt_file"}:
@@ -491,9 +526,33 @@ def run(args) -> tuple[dict[str, Any], int]:
                 status["worktree_cleanup_reason"] = "startup_failed_clean"
     duration_ms = int((time.monotonic() - started) * 1000)
     final = driver.derive_status(plan, lines, exit_code=status.get("exit_code"))
-    final.update({key: value for key, value in status.items() if key not in {"has_result", "is_error", "derived_state", "num_turns", "result_subtype", "max_turns_reached"}})
+    final.update({
+        key: value
+        for key, value in status.items()
+        if key not in {"has_result", "is_error", "derived_state", "num_turns", "result_subtype", "max_turns_reached", "outcome", "permission_error", "last_error"}
+    })
+    if status.get("permission_error"):
+        final["permission_error"] = True
+    if not final.get("last_error") and status.get("last_error"):
+        final["last_error"] = status["last_error"]
     if worktree_path is not None and not worktree_path.exists():
         final["worktree_path"] = None
+    elif process is not None and worktree_path is not None and worktree_path.exists():
+        current_worktree_head = _worktree_head(worktree_path)
+        worktree_head_changed = bool(
+            initial_worktree_head
+            and current_worktree_head
+            and current_worktree_head != initial_worktree_head
+        )
+        final["worktree_head_changed"] = worktree_head_changed
+        final["worktree_rivet_dirty"] = (worktree_path / ".rivet").exists()
+        if worktree_head_changed:
+            warnings_list = list(final.get("warnings") or [])
+            warnings_list.append(
+                f"worktree HEAD 在子进程执行期间由 {initial_worktree_head[:12]} 变更为 {current_worktree_head[:12]}，"
+                "可能存在越权 git commit，请在合并前核查提交历史"
+            )
+            final["warnings"] = warnings_list
     final.update({"has_result": status["has_result"], "is_error": status["is_error"], "result_subtype": status["result_subtype"],
                   "num_turns": final["num_turns"], "max_turns_reached": status["max_turns_reached"],
                   "exited": True, "exited_at": _now(), "duration_ms": duration_ms, "wall_duration_ms": duration_ms,
@@ -528,10 +587,41 @@ def run(args) -> tuple[dict[str, Any], int]:
     summary = {key: final.get(key) for key in ("run_id", "carrier", "model_id", "model", "state", "exit_code", "duration_ms", "session_id", "has_result", "is_error", "result_path", "status_path", "jsonl_path", "worktree_path")}
     summary["state"] = final["derived_state"]
     summary["result_path"] = result_path
+    if final.get("outcome") is not None:
+        summary["outcome"] = final["outcome"]
     if result_extract_error is not None:
         summary["result_extract_error"] = result_extract_error
     _history(_safe(final, cfg.secrets))
     return {"run": summary, "status": final}, code
+
+
+def _needs_tianshu_prompt_file(plan: ExecutionPlan, skills: list[Any]) -> bool:
+    return (
+        plan.carrier == "tianshu"
+        and not skills
+        and bool(plan.prompt_text)
+        and (len(plan.prompt_text) > 1024 or "\n" in plan.prompt_text or "\r" in plan.prompt_text)
+    )
+
+
+def _worktree_head(path: Path) -> str | None:
+    try:
+        probe = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=path,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if probe.returncode != 0:
+        return None
+    head = (probe.stdout or "").strip()
+    return head or None
 
 
 def _worktree_is_clean(path: Path) -> bool:

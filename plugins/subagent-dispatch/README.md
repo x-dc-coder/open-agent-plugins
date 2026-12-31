@@ -1,9 +1,9 @@
 # subagent-dispatch
 
-模型优先的外部编排插件：本地 `config.toml` 固定模型与 Harness 绑定，UGW profiles 提供在线能力与可用性，纯 Python 3.11+ 标准库 Core CLI 统一驱动 `grok` / `claude` / `step`。
+模型优先的外部编排插件：本地 `config.toml` 固定模型与 Harness 绑定，UGW profiles 提供在线能力与可用性，纯 Python 3.11+ 标准库 Core CLI 统一驱动 `grok` / `claude` / `step` / `tianshu`。
 
 - 可见性：`public`
-- 版本：`0.3.0`
+- 版本：`0.4.0`
 - 分类：`standalone`
 - 生命周期：`active`
 - 技能：`subagent-dispatch`

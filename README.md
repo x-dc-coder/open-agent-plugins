@@ -9,7 +9,7 @@
 | `dev-quality` | `0.2.0` | 开发质量与工程验证：TDD 红绿循环、防膨胀只读体检、结构性代码审查与完成前证据核验 | Python 3.11+（无第三方运行时依赖） | [dev-quality.md](docs/plugins/dev-quality.md) |
 | `diagram-drawing` | `1.0.0` | 图表生成与校验：ER 图、功能模块图、时序图、用例图 | `uv`、`mmdc`（仅时序图需要） | [diagram-drawing.md](docs/plugins/diagram-drawing.md) |
 | `exp-contract` | `0.2.0` | 科研实验契约与跨机治理：预注册冻结、运行台账、权威快照、只读 MCP 与 SwanLab 自动同步 | `uv`、`git`（SwanLab SDK 由目标实验环境提供） | [exp-contract.md](docs/plugins/exp-contract.md) |
-| `subagent-dispatch` | `0.3.0` | 模型优先的外部编排：按能力标签选模型、跨载体派发与分级验收 | Python 3.11+；按所选模型需要 `grok` / `claude` / `step` | [subagent-dispatch.md](docs/plugins/subagent-dispatch.md) |
+| `subagent-dispatch` | `0.4.0` | 模型优先的外部编排：按能力标签选模型、跨载体派发（支持 `grok` 兜底与 `tianshu` CVM）与分级验收 | Python 3.11+；按所选模型需要 `grok` / `claude` / `step` / `tianshu`（`tianshu` 需 Node.js `^24.22.1 \|\| ^26.12.1`） | [subagent-dispatch.md](docs/plugins/subagent-dispatch.md) |
 
 ## 多宿主快速安装
 

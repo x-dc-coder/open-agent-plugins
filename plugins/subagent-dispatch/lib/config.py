@@ -9,8 +9,11 @@ from pathlib import Path
 from typing import Any
 
 MAX_KEY_FILE_BYTES = 64 * 1024
-HARNESSES = {"grok", "claude", "step"}
-MODEL_KEYS = {"harness", "carrier_model", "source", "tags", "default_effort", "timeout_sec", "efforts", "auth_check", "notes"}
+HARNESSES = {"grok", "claude", "step", "tianshu"}
+MODEL_KEYS = {
+    "harness", "carrier_model", "fallback_harness", "fallback_carrier_model",
+    "source", "tags", "default_effort", "timeout_sec", "efforts", "auth_check", "notes",
+}
 
 
 class ConfigError(ValueError):
@@ -109,7 +112,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _unknown(value, MODEL_KEYS, label)
         harness = value.get("harness")
         if harness not in HARNESSES:
-            raise ConfigError(f"{label}.harness 必须是 grok/claude/step")
+            raise ConfigError(f"{label}.harness 必须是 grok/claude/step/tianshu")
         source_kind = value.get("source", "ugw")
         if source_kind not in {"ugw", "direct"}:
             raise ConfigError(f"{label}.source 必须是 ugw/direct")
@@ -126,6 +129,20 @@ def load_config(path: str | Path | None = None) -> Config:
         }
         if not isinstance(item["carrier_model"], str) or not item["carrier_model"]:
             raise ConfigError(f"{label}.carrier_model 必须是非空字符串")
+        if "fallback_harness" in value:
+            fallback_harness = value["fallback_harness"]
+            if fallback_harness not in HARNESSES:
+                raise ConfigError(f"{label}.fallback_harness 必须是 grok/claude/step/tianshu")
+            if "fallback_carrier_model" in value:
+                fallback_carrier_model = value["fallback_carrier_model"]
+                if not isinstance(fallback_carrier_model, str) or not fallback_carrier_model.strip():
+                    raise ConfigError(f"{label}.fallback_carrier_model 必须是非空字符串")
+            else:
+                fallback_carrier_model = item["carrier_model"]
+            item["fallback_harness"] = fallback_harness
+            item["fallback_carrier_model"] = fallback_carrier_model
+        elif "fallback_carrier_model" in value:
+            raise ConfigError(f"{label}.fallback_carrier_model 必须配合 fallback_harness 一起配置")
         for key in ("default_effort", "notes"):
             if key in value and not isinstance(value[key], str):
                 raise ConfigError(f"{label}.{key} 必须是字符串")
@@ -151,3 +168,17 @@ def load_config(path: str | Path | None = None) -> Config:
             raise ConfigError(f"$.harnesses.{h_name}.env 必须是字符串键值表")
         harnesses_cfg[h_name] = {"env": dict(env_raw)}
     return Config(source, {"base_url": base_url.rstrip("/"), "api_key": api_key or "", "timeout_sec": timeout}, normalized, secrets, warnings, harnesses_cfg)
+
+
+def resolve_model_harness(model_id: str, model_cfg: dict[str, Any], harness_override: str = "") -> tuple[str, str]:
+    """Resolve effective (harness, carrier_model) for a configured model and optional --harness override."""
+    primary = model_cfg["harness"]
+    primary_model = model_cfg["carrier_model"]
+    if not harness_override or harness_override == primary:
+        return primary, primary_model
+    fallback = model_cfg.get("fallback_harness")
+    if fallback and harness_override == fallback:
+        return fallback, model_cfg.get("fallback_carrier_model") or primary_model
+    if fallback:
+        raise ConfigError(f"模型 {model_id} 不支持载体 {harness_override!r}；仅支持主载体 {primary!r} 或兜底载体 {fallback!r}")
+    raise ConfigError(f"模型 {model_id} 不支持载体 {harness_override!r}；仅支持主载体 {primary!r}（未配置 fallback_harness）")
