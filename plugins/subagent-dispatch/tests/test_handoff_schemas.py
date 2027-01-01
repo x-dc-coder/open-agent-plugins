@@ -107,3 +107,24 @@ def test_oversized_json_is_rejected(tmp_path: Path) -> None:
     source.write_text(json.dumps(sample("review_findings")) + " " * 1_048_576, encoding="utf-8")
     with pytest.raises(HandoffError, match="大小上限"):
         load_handoff(source)
+
+
+def test_atomic_write_handoff_retries_transient_permission_error(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def flaky_replace(src, dst):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise PermissionError("transient lock")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    data = sample("review_findings")
+    target = tmp_path / ".work" / "retry-review.json"
+    assert atomic_write_handoff(data, target) == target
+    assert calls["count"] == 2
+    assert load_handoff(target) == data
+    assert not list(target.parent.glob("*.tmp"))

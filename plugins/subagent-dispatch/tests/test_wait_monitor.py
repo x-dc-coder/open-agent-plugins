@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from lib.monitor import process_alive, snapshot, status_one, wait_for_tasks
+from lib.monitor import bounded_tails, process_alive, snapshot, status_one, wait_for_tasks
 
 
 def _iso_ago(now: float, seconds: int) -> str:
@@ -253,3 +253,98 @@ def test_terminal_done_ok_with_historical_soft_timeout_still_all_terminal(tmp_pa
     assert payload["exit_reason"] == "ALL_TERMINAL"
     assert payload["remaining_active"] == []
     assert payload["tasks"][0]["alerts"] == ["SOFT_TIMEOUT"]
+
+
+def test_status_one_consumes_stderr_max_turns(tmp_path: Path) -> None:
+    write_status(tmp_path, "grok-mt", exited=True, has_result=False)
+    (tmp_path / "grok-mt.jsonl.stderr.log").write_text(
+        "warning: retrying request\nError: max turns reached\n",
+        encoding="utf-8",
+    )
+    row = status_one(tmp_path, "grok-mt")
+    assert row["state"] == "MAX_TURNS_REACHED"
+    assert row["terminal"] is True
+    assert row["last_error"] == "Error: max turns reached"
+
+
+@pytest.mark.parametrize(
+    "stderr_content,expected_snippet",
+    [
+        (
+            "Error: Internal error: "
+            + json.dumps({
+                "api" + "_key": "fake-key-xyz",
+                "message": "API error (status 503 Service Unavailable): upstream overloaded Bearer dummy-secret-999",
+            })
+            + "\n",
+            "API error (status 503 Service Unavailable)",
+        ),
+        (
+            "Error: 400 Bad Request: invalid parameter " + "tok" + "en=dummy-secret-999\n",
+            "400 Bad Request",
+        ),
+        (
+            "info: streaming\nError: response failed due to max_tokens_truncation while generating tool call\n",
+            "max_tokens_truncation",
+        ),
+    ],
+)
+def test_status_one_extracts_redacted_stderr_error_summary(
+    tmp_path: Path, stderr_content: str, expected_snippet: str
+) -> None:
+    write_status(tmp_path, "grok-err", exited=True, has_result=False)
+    (tmp_path / "grok-err.jsonl.stderr.log").write_text(stderr_content, encoding="utf-8")
+    row = status_one(tmp_path, "grok-err")
+    assert row["state"] == "ABORTED_NO_RESULT"
+    assert row["last_error"] is not None
+    assert expected_snippet in row["last_error"]
+    assert "fake-key-xyz" not in row["last_error"]
+    assert "dummy-secret-999" not in row["last_error"]
+
+
+def test_done_ok_not_affected_by_stderr_warnings(tmp_path: Path) -> None:
+    write_status(tmp_path, "grok-ok", exited=True, has_result=True)
+    (tmp_path / "grok-ok.jsonl.stderr.log").write_text(
+        "WARN: ExperimentalWarning: fetch API\n",
+        encoding="utf-8",
+    )
+    row = status_one(tmp_path, "grok-ok")
+    assert row["state"] == "DONE_OK"
+    assert row["last_error"] is None
+
+
+def test_bounded_tails_reads_jsonl_stderr_log_and_redacts(tmp_path: Path) -> None:
+    write_status(tmp_path, "aborted", exited=True, has_result=False)
+    (tmp_path / "aborted.jsonl.stderr.log").write_text(
+        "Error: API error (status 503) Bearer dummy-tail-val\n",
+        encoding="utf-8",
+    )
+    tails = bounded_tails(tmp_path, ["aborted"], tail_lines=5)
+    assert tails["aborted"]
+    joined = "\n".join(tails["aborted"])
+    assert "status 503" in joined
+    assert "dummy-tail-val" not in joined
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"has_result": True, "is_error": False, "exited": True, "exit_code": 1, "derived_state": "DONE_ERR"},
+        {"has_result": True, "is_error": False, "exited": True, "exit_code": 1},
+        {"has_result": True, "is_error": False, "exited": True, "exit_code": 0, "blocked_terminated": True},
+        {"has_result": True, "is_error": False, "exited": True, "exit_code": 0, "derived_state": "DONE_ERR"},
+    ],
+)
+def test_status_one_and_wait_never_invert_done_err_to_done_ok(tmp_path: Path, overrides: dict) -> None:
+    write_status(tmp_path, "failed", **overrides)
+    write_status(tmp_path, "active")
+    row = status_one(tmp_path, "failed")
+    assert row["state"] == "DONE_ERR"
+    assert row["terminal"] is True
+    assert row["anomaly"] is True
+
+    payload, code = wait_for_tasks(tmp_path, "failed,active", max_wait_seconds=0)
+    assert code == 3
+    assert payload["exit_reason"] == "PARTIAL_ANOMALY"
+    assert payload["anomalies"] == ["failed"]
+    assert payload["remaining_active"] == ["active"]

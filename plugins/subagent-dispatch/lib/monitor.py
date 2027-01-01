@@ -142,6 +142,101 @@ def _jsonl_result(path: Path) -> dict[str, Any] | None:
 
 _MAX_TURNS_DEBUG = re.compile(r"(?i)(?:cancellationCategory|stopReason)\s*[=:]\s*\"?max_turns?(?:_reached)?\b")
 _ACK_TIMEOUT_DEBUG = re.compile(r"(?i)(?:cancellationCategory\s*[=:]\s*\"?prompt_ack_timeout\b|prompt_ack_timeout\s*:)")
+_MAX_TURNS_STDERR = re.compile(r"(?i)\bmax[\s_-]?turns?\s+reached\b")
+_INTERNAL_ERROR_PREFIX = re.compile(r"(?i)Error:\s*Internal error:\s*")
+_JSON_MESSAGE_FALLBACK = re.compile(r'"message"\s*:\s*"((?:\\.|[^"\\])*)"')
+_STDERR_ERROR_LINE = re.compile(
+    r"(?i)(?:max_tokens(?:_truncation)?|api\s+error|status\s+[45]\d\d|"
+    r"\b(?:400|401|403|404|408|429|500|502|503|504)\b|bad\s+request|"
+    r"service\s+unavailable|rate\s+limit|truncat(?:ed|ion)|fatal:|error:|exception:|traceback)"
+)
+
+
+def _extract_json_error_message(text: str) -> str | None:
+    """从 JSON 或被脱敏的 JSON 片段中提取错误 message。"""
+    decoder = json.JSONDecoder()
+
+    def _message_from_obj(obj: Any) -> str | None:
+        if not isinstance(obj, dict):
+            return None
+        msg = obj.get("message")
+        if isinstance(msg, str) and msg.strip():
+            return msg.strip()
+        err = obj.get("error")
+        if isinstance(err, dict):
+            nested = err.get("message")
+            if isinstance(nested, str) and nested.strip():
+                return nested.strip()
+        elif isinstance(err, str) and err.strip():
+            return err.strip()
+        return None
+
+    def _decode_snippet(snippet: str) -> str | None:
+        try:
+            obj, _ = decoder.raw_decode(snippet)
+            extracted = _message_from_obj(obj)
+            if extracted:
+                return extracted
+        except json.JSONDecodeError:
+            # 盘上 stderr 可能已由 redact_text 脱敏导致局部非标准 JSON，回退提取 message 字段。
+            msg_match = _JSON_MESSAGE_FALLBACK.search(snippet)
+            if msg_match:
+                try:
+                    decoded = json.loads(f'"{msg_match.group(1)}"')
+                except json.JSONDecodeError:
+                    decoded = msg_match.group(1)
+                if isinstance(decoded, str) and decoded.strip():
+                    return decoded.strip()
+        return None
+
+    for match in reversed(list(_INTERNAL_ERROR_PREFIX.finditer(text))):
+        tail = text[match.end():]
+        brace = tail.find("{")
+        if brace != -1:
+            extracted = _decode_snippet(tail[brace:])
+            if extracted:
+                return extracted
+
+    for line in reversed(text.splitlines()):
+        brace = line.find("{")
+        if brace != -1:
+            extracted = _decode_snippet(line[brace:])
+            if extracted:
+                return extracted
+    return None
+
+
+def parse_stderr_terminal(
+    path: str | Path,
+    extra_secrets: Iterable[str] = (),
+    *,
+    max_bytes: int = 32_768,
+    max_lines: int = 80,
+) -> tuple[bool, str | None]:
+    """有界读取 stderr 尾部并脱敏，识别 max turns 或提取终态错误摘要。"""
+    raw_lines = _tail_lines(Path(path), max_lines, max_bytes=max_bytes)
+    if not raw_lines:
+        return False, None
+    raw_text = "\n".join(raw_lines)
+    masked_lines = [redact_text(line, extra_secrets) for line in raw_lines]
+    non_empty = [line.strip() for line in masked_lines if line.strip()]
+    if not non_empty:
+        return False, None
+    masked_text = "\n".join(non_empty)
+    if _MAX_TURNS_STDERR.search(masked_text):
+        return True, "Error: max turns reached"
+
+    json_msg = _extract_json_error_message(raw_text)
+    if json_msg:
+        compact = " ".join(redact_text(json_msg, extra_secrets).split())
+        if compact:
+            return False, compact[:300]
+
+    error_lines = [line for line in non_empty if _STDERR_ERROR_LINE.search(line)]
+    selected = error_lines[-3:] if error_lines else non_empty[-3:]
+    summary = " ".join(" | ".join(selected).split())
+    summary = redact_text(summary, extra_secrets)[:300]
+    return False, summary or None
 
 
 def _debug_terminal(path: Path) -> tuple[bool, bool, str | None]:
@@ -226,14 +321,28 @@ def status_one(
     if alive is False:
         exited = True
 
+    stderr_error: str | None = None
+    if exited and not has_result and not (status and status.get("timed_out")) and stderr_stat and stderr_stat.st_size > 0:
+        stderr_max_turns, stderr_error = parse_stderr_terminal(stderr)
+        if stderr_max_turns:
+            max_turns = True
+
+    derived_state = status.get("derived_state") if status else None
+    blocked_terminated = bool(status and status.get("blocked_terminated"))
+    raw_exit_code = status.get("exit_code") if status else None
+    nonzero_exit = isinstance(raw_exit_code, int) and not isinstance(raw_exit_code, bool) and raw_exit_code != 0
+    finished = exited or alive is not True
+
     if max_turns:
         state = "MAX_TURNS_REACHED"
     elif ack_timeout:
         state = "PROMPT_ACK_TIMEOUT"
-    elif status and status.get("derived_state") == "DONE_UNVERIFIED":
+    elif finished and derived_state == "DONE_UNVERIFIED":
         state = "DONE_UNVERIFIED"
-    elif has_result and (exited or alive is not True):
-        state = "DONE_ERR" if is_error else "DONE_OK"
+    elif finished and derived_state == "DONE_ERR":
+        state = "DONE_ERR"
+    elif has_result and finished:
+        state = "DONE_ERR" if (is_error or blocked_terminated or nonzero_exit) else "DONE_OK"
     elif exited:
         state = "ABORTED_NO_RESULT"
     elif idle == -1 and status is None:
@@ -288,8 +397,8 @@ def status_one(
     if runtime_seconds >= _LONG_RUNTIME_SECONDS:
         alerts.append("LONG_RUNTIME")
     error = status.get("last_error") if status else None
-    if not isinstance(error, str):
-        error = None
+    if not isinstance(error, str) or not error.strip():
+        error = stderr_error
     if error:
         error = _mask(error)[:300]
     row = {
@@ -345,11 +454,16 @@ def snapshot(
 def bounded_tails(directory: str | Path, names: Iterable[str], tail_lines: int = 20) -> dict[str, list[str]]:
     if tail_lines <= 0:
         return {}
+    root = Path(directory)
     result: dict[str, list[str]] = {}
     for name in names:
         lines: list[str] = []
-        for suffix in ("debug.log", "stderr.log"):
-            path = Path(directory) / f"{name}.{suffix}"
+        stderr_path = root / f"{name}.jsonl.stderr.log"
+        if not stderr_path.exists():
+            legacy_stderr = root / f"{name}.stderr.log"
+            if legacy_stderr.exists():
+                stderr_path = legacy_stderr
+        for path in (root / f"{name}.debug.log", stderr_path):
             for line in _tail_lines(path, tail_lines):
                 masked = _mask(line)
                 lines.append(masked[:500])

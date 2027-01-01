@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
+
+from lib.fs import atomic_replace
 
 MAX_SKILL_BYTES = 1024 * 1024
 _FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.S)
@@ -124,14 +125,7 @@ def atomic_write_text(destination: str | Path, text: str) -> Path:
             handle.write(text.encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
-        for attempt in range(4):
-            try:
-                os.replace(temp_path, target)
-                break
-            except PermissionError:
-                if attempt == 3:
-                    raise
-                time.sleep(0.02 * (attempt + 1))
+        atomic_replace(temp_path, target)
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)

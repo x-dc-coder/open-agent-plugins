@@ -15,12 +15,11 @@ from lib.monitor import ACTIVE_STATES, discover_names, snapshot
 EVENTS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop")
 _HANDOFF_FILE = re.compile(r"(?:^|[\\/])\.work[\\/][^\\/]+\.json$", re.IGNORECASE)
 _SHELL_WRITE = re.compile(
-    r"(?:(?:^|[\s;|&])(?:\d*>>?|\b(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|cp|mv|install)\b)[^;|&]*\.work[\\/][^;|&]*\.json\b"
-    r"|\b(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|cp|mv|install)\b[^;|&]*\.work[\\/][^;|&]*\.json\b"
-    r"|\.work[\\/][^;|&]*\.json\b[^;|&]*(?:>>?|\|\s*(?:Out-File|Set-Content|Add-Content|tee)\b))",
+    r"(?:(?:^|[^>])\d*>>?[^;|&]*\.work[\\/][^;|&]*\.json\b"
+    r"|\b(?:Set-Content|Add-Content|Out-File|Tee-Object|Copy-Item|Move-Item|cp|mv|install|tee)\b[^;|&]*\.work[\\/][^;|&]*\.json\b)",
     re.IGNORECASE,
 )
-_SHELL_DIR_ONLY = re.compile(r"\bNew-Item\b[^;|&]*-ItemType\s+Directory\b", re.IGNORECASE)
+_SHELL_DIR_ONLY = re.compile(r"\bNew-Item\b[^;|&<>]*-ItemType\s+Directory\b", re.IGNORECASE)
 _STDERR_MERGE = re.compile(r"\b\d*>&\d+\b")
 
 
@@ -122,14 +121,16 @@ def _watch_roots(request: dict[str, Any]) -> list[Path]:
 def audit_stop(request: dict[str, Any] | None = None) -> dict[str, Any]:
     request = request or {}
     findings: list[dict[str, Any]] = []
+    audited = False
     for root in _watch_roots(request):
         names = discover_names(root)
         if not names:
             continue
+        audited = True
         for row in snapshot(root, names):
             if row["state"] in ACTIVE_STATES:
                 findings.append({"name": row["name"], "state": row["state"], "idle_seconds": row["idle_seconds"], "status_path": row["status_path"]})
-    return {"audited": bool(findings) or any(discover_names(root) for root in _watch_roots(request)), "active_tasks": findings}
+    return {"audited": audited, "active_tasks": findings}
 
 
 def _stop(request: dict[str, Any]) -> dict[str, Any]:

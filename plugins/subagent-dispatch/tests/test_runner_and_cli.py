@@ -81,6 +81,21 @@ def fake_binary(tmp_path: Path) -> Path:
         "def emit(value): print(json.dumps(value), flush=True)\n"
         "emit({'type':'system','subtype':'init','session_id':'fake-session','model':'fake-model'})\n"
         "if mode == 'abort': sys.exit(1)\n"
+        "if mode == 'max-turns-stderr':\n"
+        "    print('Error: max turns reached', file=sys.stderr, flush=True)\n"
+        "    sys.exit(3)\n"
+        "if mode == 'stderr-503':\n"
+        "    payload = {'api' + '_key': 'test-key-value', 'message': 'API error (status 503 Service Unavailable) Bearer test-key-value'}\n"
+        "    print('Error: Internal error: ' + json.dumps(payload), file=sys.stderr, flush=True)\n"
+        "    sys.exit(3)\n"
+        "if mode == 'stderr-400':\n"
+        "    print('Error: 400 Bad Request: invalid_request_error ' + 'tok' + 'en=test-key-value', file=sys.stderr, flush=True)\n"
+        "    sys.exit(3)\n"
+        "if mode == 'stderr-max-tokens':\n"
+        "    print('Error: max_tokens_truncation reached before tool call finished', file=sys.stderr, flush=True)\n"
+        "    sys.exit(3)\n"
+        "if mode == 'ok-with-stderr-warn':\n"
+        "    print('WARN: non-fatal deprecation notice', file=sys.stderr, flush=True)\n"
         "if mode == 'timeout': time.sleep(30)\n"
         "if mode == 'empty':\n"
         "    emit({'type':'result','subtype':'success','is_error':False,'result':'','duration_ms':3})\n"
@@ -402,7 +417,11 @@ def test_starting_sidecar_is_visible_during_run(tmp_path):
     status_path = tmp_path / "out" / "task.jsonl.status.json"
     while time.monotonic() < deadline:
         if status_path.exists():
-            observed = json.loads(status_path.read_text(encoding="utf-8"))
+            try:
+                observed = json.loads(status_path.read_text(encoding="utf-8"))
+            except (PermissionError, FileNotFoundError, json.JSONDecodeError):
+                time.sleep(0.02)
+                continue
             if observed.get("event_count", 0) >= 1:
                 break
         time.sleep(0.02)
@@ -622,3 +641,186 @@ def test_doctor_checks_fallback_harness_binaries_and_tianshu_node(tmp_path, monk
     check_names = {item["name"] for item in payload["checks"]}
     assert code == 0 and payload["ok"] is True
     assert {"binary:claude", "binary:grok", "binary:tianshu", "runtime:tianshu-node"}.issubset(check_names)
+
+
+def test_runner_and_monitor_attribute_grok_stderr_max_turns(tmp_path):
+    from lib.monitor import status_one
+
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "max-turns-stderr"
+    out = tmp_path / "out-mt"
+    result = invoke(tmp_path, "--dir", str(out), env=env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    status = json.loads((out / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["derived_state"] == "MAX_TURNS_REACHED"
+    assert status["max_turns_reached"] is True
+    assert status["aborted_without_result"] is False
+    assert status["last_error"] == "Error: max turns reached"
+
+    row = status_one(out, "task")
+    assert row["state"] == "MAX_TURNS_REACHED"
+    assert row["last_error"] == "Error: max turns reached"
+
+
+@pytest.mark.parametrize(
+    "fake_mode,expected_snippet",
+    [
+        ("stderr-503", "API error (status 503 Service Unavailable)"),
+        ("stderr-400", "400 Bad Request"),
+        ("stderr-max-tokens", "max_tokens_truncation"),
+    ],
+)
+def test_runner_attributes_redacted_stderr_errors_without_result(tmp_path, fake_mode, expected_snippet):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = fake_mode
+    out = tmp_path / f"out-{fake_mode}"
+    result = invoke(tmp_path, "--dir", str(out), env=env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    status = json.loads((out / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["derived_state"] == "ABORTED_NO_RESULT"
+    assert status["max_turns_reached"] is False
+    assert status["last_error"] is not None
+    assert expected_snippet in status["last_error"]
+    assert "test-key-value" not in status["last_error"]
+
+
+def test_runner_done_ok_ignores_nonfatal_stderr_warning(tmp_path):
+    env = environment(tmp_path, fake_binary(tmp_path))
+    env["FAKE_MODE"] = "ok-with-stderr-warn"
+    out = tmp_path / "out-warn"
+    result = invoke(tmp_path, "--dir", str(out), env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = json.loads((out / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["derived_state"] == "DONE_OK"
+    assert status["last_error"] is None
+
+
+def test_runner_preserves_derive_status_max_turns_reached(tmp_path, monkeypatch):
+    import io
+    from argparse import Namespace
+    from lib import runner as runner_module
+    from lib.drivers import GrokDriver
+
+    class DeriveOnlyMaxTurnsDriver(GrokDriver):
+        def derive_status(self, plan, lines, exit_code=None):
+            result = super().derive_status(plan, lines, exit_code=exit_code)
+            result["max_turns_reached"] = True
+            result["derived_state"] = "MAX_TURNS_REACHED"
+            result["aborted_without_result"] = False
+            return result
+
+    class FakeProc:
+        pid = 4242
+        returncode = 3
+
+        def __init__(self):
+            self.stdin = None
+            self.stdout = io.BytesIO(b'{"type":"system","subtype":"init","session_id":"s-1"}\n')
+            self.stderr = io.BytesIO(b"")
+
+        def poll(self):
+            return 3
+
+        def wait(self, timeout=None):
+            return 3
+
+    monkeypatch.setenv("SUBAGENT_DISPATCH_CONFIG", str(config(tmp_path)))
+    monkeypatch.setattr(runner_module, "get_driver", lambda carrier: DeriveOnlyMaxTurnsDriver())
+    monkeypatch.setattr(runner_module, "resolve_executable", lambda binary, *args: [binary, *args])
+    monkeypatch.setattr(runner_module.subprocess, "Popen", lambda *args, **kwargs: FakeProc())
+    monkeypatch.setattr(runner_module, "_history", lambda status: None)
+    args = Namespace(
+        model="fake", mode="A1", slug="mt-merge", dir=str(tmp_path / "out"),
+        skill=[], no_skill=True, list_skills=False, dry_run=False, allow_dirty=False,
+        prompt_file="", prompt_text="hello", cwd=str(tmp_path), reasoning_effort="",
+        max_turns=None, resume="", json_schema="", timeout_seconds=None, env=[], quiet=True,
+    )
+    payload, code = runner_module.run(args)
+    assert code == 3
+    assert payload["status"]["derived_state"] == "MAX_TURNS_REACHED"
+    assert payload["status"]["max_turns_reached"] is True
+
+
+def test_runner_nonzero_exit_with_result_stays_done_err_in_monitor_and_wait(tmp_path):
+    from lib.monitor import status_one, wait_for_tasks
+
+    bindir = tmp_path / "bin-nz"
+    bindir.mkdir()
+    script = tmp_path / "fake_nz.py"
+    script.write_text(
+        "import json, sys\n"
+        "print(json.dumps({'type':'system','subtype':'init','session_id':'s-nz','model':'fake-model'}), flush=True)\n"
+        "print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':'finished but nonzero'}), flush=True)\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    write_fake_carrier(bindir, "grok", script)
+    env = isolated_env(tmp_path, bindir, config(tmp_path))
+    out = tmp_path / "out-nz"
+    result = invoke(tmp_path, "--dir", str(out), env=env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    status = json.loads((out / "task.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["derived_state"] == "DONE_ERR"
+    assert status["has_result"] is True
+    assert status["is_error"] is False
+
+    row = status_one(out, "task")
+    assert row["state"] == "DONE_ERR"
+    assert row["anomaly"] is True
+
+    (out / "active.jsonl.status.json").write_text(
+        json.dumps({"schema_version": 2, "exited": False, "has_result": False, "last_progress_at": datetime.now(timezone.utc).isoformat()}),
+        encoding="utf-8",
+    )
+    (out / "active.jsonl").write_text('{"type":"system"}\n', encoding="utf-8")
+    wait_payload, wait_code = wait_for_tasks(out, "task,active", max_wait_seconds=0)
+    assert wait_code == 3
+    assert wait_payload["exit_reason"] == "PARTIAL_ANOMALY"
+    assert wait_payload["anomalies"] == ["task"]
+
+
+def test_runner_step_blocked_terminate_persists_flag_and_stays_done_err_in_monitor(tmp_path):
+    from lib.monitor import status_one
+
+    bindir = tmp_path / "step-blocked-bin"
+    bindir.mkdir()
+    script = tmp_path / "fake_step_blocked.py"
+    script.write_text(
+        "import json, sys\n"
+        "for item in [\n"
+        "    {'type': 'session', 'id': 'sess-blocked-run'},\n"
+        "    {'type': 'tool_execution_end', 'toolName': 'write', 'result': {'isError': True, 'terminate': True}, 'isError': True, 'executed': False, 'notExecuted': {'kind': 'blocked', 'by': 'sandbox'}},\n"
+        "    {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'blocked end'},\n"
+        "]:\n"
+        "    print(json.dumps(item), flush=True)\n"
+        "sys.exit(0)\n",
+        encoding="utf-8",
+    )
+    write_fake_carrier(bindir, "step", script)
+    cfg = tmp_path / "step-blocked-config.toml"
+    cfg.write_text(
+        '[ugw]\nbase_url = "https://ugw.example.invalid"\napi_key = "test-key-value"\ntimeout_sec = 5\n\n'
+        '[models.fake-step]\nharness = "step"\ncarrier_model = "step/step-5"\nsource = "direct"\n'
+        'tags = ["coding"]\ntimeout_sec = 30\n',
+        encoding="utf-8",
+    )
+    env = isolated_env(tmp_path, bindir, cfg)
+    out = tmp_path / "out-step-blocked"
+    result = subprocess.run(
+        [
+            sys.executable, "-S", str(CLI), "run",
+            "--model", "fake-step", "--mode", "A1", "--slug", "step-blocked",
+            "--no-skill", "--dir", str(out), "--prompt-text", "inspect", "--json",
+        ],
+        cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
+    )
+    assert result.returncode == 3, result.stdout + result.stderr
+    status = json.loads((out / "step-blocked.jsonl.status.json").read_text(encoding="utf-8"))
+    assert status["blocked_terminated"] is True
+    assert status["derived_state"] == "DONE_ERR"
+    assert status["has_result"] is True
+    assert status["is_error"] is False
+
+    row = status_one(out, "step-blocked")
+    assert row["state"] == "DONE_ERR"
+    assert row["anomaly"] is True

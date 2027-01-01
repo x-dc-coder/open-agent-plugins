@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, step, or tianshu CLI on PATH for the selected model (tianshu-harness requires Node.js ^24.22.1 || ^26.12.1). No PowerShell runtime required.
 metadata:
   plugin: subagent-dispatch
-  version: "0.4.1"
+  version: "0.4.2"
   requires-bins: "grok"
   related-skills: ""
 ---
@@ -34,10 +34,12 @@ metadata:
   - `step`：主力工程实现（`coding` / `reproduction`）与 `xhigh`/`max` 长上下文深度审查/分析（`long-context` / `deep-review` / `analysis`）。
   - `claude`：`glm-5.4` 承担理论、数学、形式化规范与架构首席审阅（`theory` / `math` / `formal-spec` / `arch`）；`glm-5.3-flash` 承担快速分诊、中文速写与 Verifier Quick-Check Gate（`fast` / `triage` / `scout` / `quick-check` / `writing-zh`）。
   - `tianshu`：DeepSeek CVM 深度协作者，覆盖 `A2` 可验证交叉审查与深度分析、`B2` 深度调试与缺陷修复、`ResumeB` 缓存续跑；非原生 worktree 结束后由 Runner 记录 `worktree_head_changed` 与 `worktree_rivet_dirty`。
-  - `grok`：全特性兜底底座，支持 `--harness grok` 覆写补位 `A1` 硬只读、`--json-schema`、硬 `--max-turns` 与会话续跑，同时承载科研专项模型。
+  - `grok`：全特性兜底底座，支持 `--harness grok` 覆写补位 `A1` 硬只读、`--json-schema`、硬 `--max-turns` 与会话续跑，同时承载 `Sage-S2.1-Flash` 与 `Atria-Dawn` 等科研及专项审查模型。
 - **科研模型与日常工程边界**：
-  - `Atria-Dawn`（低速深思，仅科研场景）与 `Sage-S2.1-Flash`（科研数据分析与复盘：`research` / `data-analysis` / `retrospective`）均仅用于科研任务，不作为日常工程审查搭档。
-  - 日常工程异构交叉审查采用 `glm-5.4` + `step-5@xhigh/max` + `tianshu/deepseek-flash@A2`。
+  - `Sage-S2.1-Flash` 与 `Atria-Dawn` 在科研场景具有独特核心优势，科研定位保持不变：`Sage-S2.1-Flash` 负责科研数据分析、实验复盘、学术/中文写作（`research` / `data-analysis` / `retrospective` / `writing-zh`）；`Atria-Dawn` 负责科研深度推理、数学与理论分析（`research` / `theory` / `math` / `proof`）。
+  - `Sage-S2.1-Flash`（`grok`）日常工程扩展定位：依托 ~73 TPS 高吞吐、高前缀缓存命中以及原生 `A1` 硬只读与 `--json-schema` 能力，**可与其他模型并行**参与日常工程的 `A1` 硬只读交叉审查与技术调研，补齐 `tianshu` 缺乏 `A1` 硬只读的缺口。推理档位须强制固定为 `high`（或轻量 `low`），**严禁使用 `effort="medium"`（会触发上游 HTTP 400）**；不替代 `glm-5.3-flash` 的 Verifier Quick-Check Gate，也不替代 `step-5`/`tianshu` 的 B 模式主力编码。
+  - `Atria-Dawn`（`grok`）日常工程扩展定位：可承担低频高价值的 **L3 核心契约/安全边界红队深审与疑难攻关**。但因吞吐低且无前缀缓存，**不适合与其他模型并行审查（会拖慢整组并发屏障），仅适合独自异步单跑**；派发监控时建议设置 `--stall-seconds 360` 且保持 `timeout_sec >= 1800`，不挂日常 `review`/`coding` 常规标签。
+  - 日常工程异构交叉审查以 `glm-5.4` + `step-5@xhigh/max` + `tianshu/deepseek-flash@A2` 为核心组合，需要并行 `A1` 硬只读交叉审查或结构化 `--json-schema` 输出时可按需叠加 `Sage-S2.1-Flash@high`。
 - **给 `tianshu` 写 Prompt 的约定**：必须附带可复现验证命令与预期输出；明确禁止执行 `git commit`（Runner 会在侧车标记 `worktree_head_changed` 并告警）；明确禁止在会话内部自行派发 worker。
 
 示例：

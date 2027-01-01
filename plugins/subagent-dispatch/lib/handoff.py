@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from lib.fs import atomic_replace
+
 SCHEMA_VERSION = 1
 MAX_JSON_BYTES = 1_048_576
 MAX_TEXT = 4_000
@@ -209,7 +211,7 @@ def atomic_write_handoff(data: Any, destination: str | Path, kind: str | None = 
             handle.flush()
             os.fsync(handle.fileno())
         validate_handoff(json.loads(temp_path.read_text(encoding="utf-8")), kind)
-        os.replace(temp_path, target)
+        atomic_replace(temp_path, target)
         return target
     finally:
         if temp_path is not None:

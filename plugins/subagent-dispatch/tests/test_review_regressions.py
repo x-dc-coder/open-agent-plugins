@@ -242,6 +242,67 @@ def test_10_history_removes_stale_lock_with_dead_pid(tmp_path, monkeypatch):
     assert len((directory / "history.jsonl").read_text(encoding="utf-8").splitlines()) == 1
 
 
+def test_10b_history_immediately_reclaims_fresh_lock_from_dead_pid(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    directory = tmp_path / "state" / "agent-plugins" / "subagent-dispatch"
+    directory.mkdir(parents=True)
+    lock = directory / "history.lock"
+    lock.write_text(json.dumps({"pid": 424242, "created_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    monkeypatch.setattr(runner_module, "process_alive", lambda pid: False)
+    started = time.monotonic()
+    runner_module._history({"state": "DONE_OK"})
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.0
+    assert not lock.exists()
+    assert len((directory / "history.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_10c_history_lock_timeout_warns_redacted_to_stderr(tmp_path, monkeypatch, capsys):
+    state_root = tmp_path / ("state-" + "tok" + "en=dummy-history-val")
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
+    directory = state_root / "agent-plugins" / "subagent-dispatch"
+    directory.mkdir(parents=True)
+    lock = directory / "history.lock"
+    lock.write_text(json.dumps({"pid": os.getpid(), "created_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    monkeypatch.setattr(runner_module, "process_alive", lambda pid: True)
+    ticks = iter([100.0, 106.0])
+    monkeypatch.setattr(runner_module.time, "monotonic", lambda: next(ticks, 106.0))
+    monkeypatch.setattr(runner_module.time, "sleep", lambda _: None)
+    runner_module._history({"state": "DONE_OK"})
+    captured = capsys.readouterr()
+    assert "history lock timeout" in captured.err
+    assert "dummy-history-val" not in captured.err
+    assert lock.exists()
+
+
+def test_10d_history_reclaims_corrupt_lock_after_30s(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    directory = tmp_path / "state" / "agent-plugins" / "subagent-dispatch"
+    directory.mkdir(parents=True)
+    lock = directory / "history.lock"
+    lock.write_text("{corrupt", encoding="utf-8")
+    old_mtime = time.time() - 35
+    os.utime(lock, (old_mtime, old_mtime))
+    runner_module._history({"state": "DONE_OK"})
+    assert not lock.exists()
+    assert len((directory / "history.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_10e_history_reclaims_aged_lock_even_when_pid_reused(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    directory = tmp_path / "state" / "agent-plugins" / "subagent-dispatch"
+    directory.mkdir(parents=True)
+    lock = directory / "history.lock"
+    lock.write_text(
+        json.dumps({"pid": os.getpid(), "created_at": (datetime.now(timezone.utc) - timedelta(seconds=35)).isoformat()}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(runner_module, "process_alive", lambda pid: True)
+    runner_module._history({"state": "DONE_OK"})
+    assert not lock.exists()
+    assert len((directory / "history.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
 def test_11_nonempty_api_key_skips_missing_key_file_and_doctor_warns(tmp_path, monkeypatch):
     path = tmp_path / "config.toml"
     path.write_text('[ugw]\nbase_url="https://ugw.example.invalid"\napi_key="test_direct_secret"\napi_key_file="missing-key-file"\n[models.fake]\nharness="grok"\n', encoding="utf-8")

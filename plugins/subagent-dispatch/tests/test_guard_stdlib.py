@@ -111,11 +111,32 @@ def test_pre_allows_write_inside_home_artifact_dir() -> None:
         "Set-Content .work/review.json '{}'",
         "echo {} > .work/review.json",
         "Get-Content a.json | Out-File .work\\review.json",
+        "echo '{\"kind\":\"review_findings\"}' | tee .work/review.json",
+        "tee -a .work/review.json",
+        "echo '{}' | tee --append .work/review.json",
+        "echo '{}' | Tee-Object .work/review.json",
+        "echo x>.work/review.json",
+        "printf '{}'>>.work/review.json",
+        "New-Item > .work/review.json -ItemType Directory",
     ],
 )
 def test_pre_denies_shell_write_to_handoff(command: str) -> None:
     request = {"event": "PreToolUse", "tool_name": "run_command", "tool_args": {"command": command}}
     assert evaluate(request)["decision"] == "deny"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat .work/review.json",
+        "grep review .work/review.json",
+        "echo hi | tee other.txt",
+        "cat .work/review.json | tee other.txt",
+    ],
+)
+def test_pre_allows_readonly_handoff_commands_and_non_handoff_tee(command: str) -> None:
+    request = {"event": "PreToolUse", "tool_name": "run_command", "tool_args": {"command": command}}
+    assert evaluate(request)["decision"] == "allow"
 
 
 def test_pre_allows_directory_creation_and_stderr_merge() -> None:

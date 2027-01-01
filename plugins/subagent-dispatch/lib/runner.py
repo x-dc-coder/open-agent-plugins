@@ -15,7 +15,7 @@ from typing import Any
 from lib.config import Config, ConfigError, load_config, resolve_model_harness
 from lib.drivers import DependencyError, DriverError, ExecutionPlan, command_line, get_driver, resolve_executable
 from lib.extract import extract
-from lib.monitor import process_alive
+from lib.monitor import parse_stderr_terminal, process_alive
 from lib.redact import redact_text
 from lib.skills import atomic_write_text, merge_skills_into_prompt, resolve_skills
 
@@ -104,7 +104,7 @@ def _apply_event(driver, status: dict[str, Any], event: dict[str, Any], now: flo
         status["has_result"] = True
         if event.get("result_text"):
             status["result_preview"] = str(event["result_text"])[:500]
-    for key in ("error_text", "permission_error", "max_turns_reached"):
+    for key in ("error_text", "permission_error", "blocked_terminated", "max_turns_reached"):
         if event.get(key):
             status["last_error" if key == "error_text" else key] = event[key]
     if event.get("thinking") and not event.get("progress"):
@@ -153,6 +153,46 @@ def _terminate(process: subprocess.Popen) -> None:
         pass
 
 
+def _is_stale_lock(lock: Path, *, max_age_seconds: float = 30.0) -> bool:
+    now = time.time()
+    try:
+        raw = lock.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeError):
+        raw = ""
+    record: dict[str, Any] | None = None
+    if raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                record = parsed
+        except ValueError:
+            record = None
+    if record is not None:
+        created_raw = record.get("created_at")
+        created_age: float | None = None
+        if isinstance(created_raw, str):
+            try:
+                created_age = now - datetime.fromisoformat(created_raw.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                created_age = None
+        # 超过时效上限直接回收，避免 Windows PID 复用导致旧锁永久阻塞审计台账。
+        if created_age is not None and created_age > max_age_seconds:
+            return True
+        alive = process_alive(record.get("pid"))
+        if alive is False:
+            return True
+        if alive is True:
+            return False
+        if created_age is not None:
+            return False
+    try:
+        return now - lock.stat().st_mtime > max_age_seconds
+    except OSError:
+        return False
+
+
 def _history(status: dict[str, Any]) -> None:
     state_root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state")))
     directory = state_root / "agent-plugins" / "subagent-dispatch"
@@ -163,27 +203,30 @@ def _history(status: dict[str, Any]) -> None:
     while True:
         try:
             handle = lock.open("x", encoding="utf-8")
-            handle.write(json.dumps({"pid": os.getpid(), "created_at": _now()}) + "\n")
-            handle.flush()
             break
         except FileExistsError:
-            try:
-                record = json.loads(lock.read_text(encoding="utf-8"))
-                created = datetime.fromisoformat(record["created_at"]).timestamp()
-                stale = time.time() - created > 30 and process_alive(record["pid"]) is False
-            except (OSError, ValueError, KeyError, TypeError):
-                stale = False
-            if stale:
-                lock.unlink(missing_ok=True)
+            if _is_stale_lock(lock):
+                try:
+                    lock.unlink(missing_ok=True)
+                except PermissionError:
+                    time.sleep(0.05)
                 continue
             if time.monotonic() >= deadline:
+                warning = f"[subagent-dispatch] history lock timeout after 5s: {lock}; skipped history entry"
+                print(redact_text(warning), file=sys.stderr, flush=True)
                 return
             time.sleep(0.05)
     try:
-        with handle, target.open("a", encoding="utf-8", newline="\n") as history:
-            history.write(json.dumps(status, ensure_ascii=False, sort_keys=True) + "\n")
+        with handle:
+            handle.write(json.dumps({"pid": os.getpid(), "created_at": _now()}) + "\n")
+            handle.flush()
+            with target.open("a", encoding="utf-8", newline="\n") as history:
+                history.write(json.dumps(status, ensure_ascii=False, sort_keys=True) + "\n")
     finally:
-        lock.unlink(missing_ok=True)
+        try:
+            lock.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _dirty(cwd: Path) -> bool:
@@ -309,7 +352,7 @@ def run(args) -> tuple[dict[str, Any], int]:
         "last_heartbeat_at": started_at, "last_progress_at": started_at, "event_count": 0,
         "assistant_turn_count": 0, "has_result": False, "is_error": False, "result_subtype": None,
         "num_turns": None, "max_turns_reached": False, "prompt_ack_timeout": False,
-        "permission_error": False, "aborted_without_result": False, "derived_state": "STARTING",
+        "permission_error": False, "blocked_terminated": False, "aborted_without_result": False, "derived_state": "STARTING",
         "jsonl_path": str(jsonl_path), "status_path": str(status_path), "stderr_path": str(stderr_path),
         "worktree_path": None, "thinking": _empty_thinking(),
         "log_bytes": {"jsonl": 0, "stderr": 0},
@@ -529,10 +572,12 @@ def run(args) -> tuple[dict[str, Any], int]:
     final.update({
         key: value
         for key, value in status.items()
-        if key not in {"has_result", "is_error", "derived_state", "num_turns", "result_subtype", "max_turns_reached", "outcome", "permission_error", "last_error"}
+        if key not in {"has_result", "is_error", "derived_state", "num_turns", "result_subtype", "max_turns_reached", "outcome", "permission_error", "blocked_terminated", "last_error"}
     })
     if status.get("permission_error"):
         final["permission_error"] = True
+    if status.get("blocked_terminated"):
+        final["blocked_terminated"] = True
     if not final.get("last_error") and status.get("last_error"):
         final["last_error"] = status["last_error"]
     if worktree_path is not None and not worktree_path.exists():
@@ -553,10 +598,31 @@ def run(args) -> tuple[dict[str, Any], int]:
                 "可能存在越权 git commit，请在合并前核查提交历史"
             )
             final["warnings"] = warnings_list
+    final_max_turns = bool(final.get("max_turns_reached") or status.get("max_turns_reached"))
+    final_state = (
+        status["derived_state"]
+        if execution_failed
+        else ("MAX_TURNS_REACHED" if final_max_turns else final["derived_state"])
+    )
     final.update({"has_result": status["has_result"], "is_error": status["is_error"], "result_subtype": status["result_subtype"],
-                  "num_turns": final["num_turns"], "max_turns_reached": status["max_turns_reached"],
+                  "num_turns": final["num_turns"], "max_turns_reached": final_max_turns,
                   "exited": True, "exited_at": _now(), "duration_ms": duration_ms, "wall_duration_ms": duration_ms,
-                  "timed_out": timed_out, "derived_state": status["derived_state"] if execution_failed else final["derived_state"]})
+                  "timed_out": timed_out, "derived_state": final_state})
+    if not timed_out and not execution_failed and not final.get("has_result"):
+        try:
+            has_stderr = stderr_path.is_file() and stderr_path.stat().st_size > 0
+        except OSError:
+            has_stderr = False
+        if has_stderr:
+            stderr_max_turns, stderr_error = parse_stderr_terminal(stderr_path, cfg.secrets)
+            if stderr_max_turns:
+                final["max_turns_reached"] = True
+                final["derived_state"] = "MAX_TURNS_REACHED"
+                final["aborted_without_result"] = False
+                if not final.get("last_error"):
+                    final["last_error"] = stderr_error or "Error: max turns reached"
+            elif stderr_error and not final.get("last_error"):
+                final["last_error"] = stderr_error
     if timed_out:
         final.update({"derived_state": "ABORTED_NO_RESULT", "timed_out": True, "aborted_without_result": True, "last_error": f"timeout after {timeout}s", "exit_code": 4})
         code = 4

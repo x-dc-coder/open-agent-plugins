@@ -81,6 +81,47 @@ def test_grok_driver_a1_and_b2_contract(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "mode,expected_turns",
+    [
+        ("A1", "50"),
+        ("A2", "50"),
+        ("B1", "60"),
+        ("B2", "80"),
+        ("ResumeA1", "20"),
+        ("ResumeB", "20"),
+    ],
+)
+def test_grok_driver_default_max_turns_and_explicit_override(
+    tmp_path: Path, mode: str, expected_turns: str
+) -> None:
+    resume_id = "sess-1" if mode.startswith("Resume") else ""
+    spec_default = get_driver("grok").build_spec(
+        _make_plan(
+            tmp_path,
+            carrier="grok",
+            mode=mode,
+            slug=f"grok-{mode.lower()}",
+            model="m-test",
+            resume_session_id=resume_id,
+        )
+    )
+    assert spec_default["argv"][spec_default["argv"].index("--max-turns") + 1] == expected_turns
+
+    spec_override = get_driver("grok").build_spec(
+        _make_plan(
+            tmp_path,
+            carrier="grok",
+            mode=mode,
+            slug=f"grok-{mode.lower()}-ov",
+            model="m-test",
+            resume_session_id=resume_id,
+            max_turns=15,
+        )
+    )
+    assert spec_override["argv"][spec_override["argv"].index("--max-turns") + 1] == "15"
+
+
 def test_claude_driver_a1_readonly_no_max_turns_and_no_secrets(tmp_path: Path) -> None:
     plan = _make_plan(
         tmp_path, carrier="claude", mode="A1", slug="glm-rev", model="glm-test",
@@ -390,4 +431,29 @@ def test_step_blocked_terminate_with_agent_end_is_done_err(tmp_path: Path) -> No
     status = normalize_jsonl_file("step", jsonl, exit_code=0)
     assert status["derived_state"] == "DONE_ERR"
     assert status["permission_error"] is True
+    assert status["blocked_terminated"] is True
     assert "blocked" in (status["last_error"] or "")
+
+
+def test_normalize_jsonl_file_retries_transient_permission_error(tmp_path: Path, monkeypatch) -> None:
+    jsonl = tmp_path / "retry.jsonl"
+    jsonl.write_text(
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "ok"}) + "\n",
+        encoding="utf-8",
+    )
+    out_status = tmp_path / "retry.jsonl.status.json"
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def flaky_replace(src, dst):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise PermissionError("transient lock")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    status = normalize_jsonl_file("grok", jsonl, exit_code=0, out_status_path=out_status)
+    assert calls["count"] == 2
+    assert status["derived_state"] == "DONE_OK"
+    assert json.loads(out_status.read_text(encoding="utf-8"))["derived_state"] == "DONE_OK"
+    assert not list(tmp_path.glob("*.tmp"))

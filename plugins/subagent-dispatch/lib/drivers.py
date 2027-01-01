@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from lib.fs import atomic_replace
+
 VALID_MODES = ("A1", "A2", "B1", "B2", "ResumeA1", "ResumeB")
 READ_ONLY_MODES = {"A1", "ResumeA1"}
 WORKTREE_MODES = {"A2", "B2"}
@@ -24,6 +26,14 @@ _GROK_EXEC_TOOLS = (
     "get_task_output,kill_task,todo_write,search_tool,use_tool"
 )
 _GROK_RO_DENY = "write,edit,search_replace,apply_patch,run_terminal_cmd"
+_GROK_DEFAULT_MAX_TURNS: dict[str, int] = {
+    "A1": 50,
+    "A2": 50,
+    "B1": 60,
+    "B2": 80,
+    "ResumeA1": 20,
+    "ResumeB": 20,
+}
 
 _CLAUDE_A1_TOOLS = "Read,Grep,Glob,LS"
 _CLAUDE_EXEC_TOOLS = "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash"
@@ -233,6 +243,7 @@ def _base_status(plan: ExecutionPlan, paths: dict[str, str]) -> dict[str, Any]:
         "max_turns_reached": False,
         "prompt_ack_timeout": False,
         "permission_error": False,
+        "blocked_terminated": False,
         "last_error": None,
         "aborted_without_result": False,
         "needs_verifier": False,
@@ -345,6 +356,7 @@ class CarrierDriver:
                 status["permission_error"] = True
             if ev.get("blocked_terminated"):
                 blocked_terminated = True
+                status["blocked_terminated"] = True
 
         if status["max_turns_reached"]:
             derived = "MAX_TURNS_REACHED"
@@ -407,7 +419,7 @@ class GrokDriver(CarrierDriver):
             argv += ["--cwd", plan.cwd]
         if plan.reasoning_effort:
             argv += ["--reasoning-effort", plan.reasoning_effort]
-        default_turns = 30 if plan.mode in {"A1", "A2"} else 45 if plan.mode == "B1" else 50 if plan.mode == "B2" else 5
+        default_turns = _GROK_DEFAULT_MAX_TURNS[plan.mode]
         argv += ["--max-turns", str(plan.max_turns or default_turns)]
         if plan.resume_session_id:
             argv += ["-r", plan.resume_session_id]
@@ -931,6 +943,9 @@ def normalize_jsonl_file(
         dest = Path(out_status_path)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(dest.suffix + ".tmp")
-        tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, dest)
+        try:
+            tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            atomic_replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
     return status

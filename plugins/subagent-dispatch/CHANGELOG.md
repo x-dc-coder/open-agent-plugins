@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2027-01-02
+
+### Fixed
+
+- 修复 `grok` 载体与跨模型 `stderr` 终态归因缺失：`runner.py` 与 `monitor.py` 共享 `parse_stderr_terminal()` 识别 `Error: max turns reached`（归类为 `MAX_TURNS_REACHED`）并脱敏提取 `API error` / `max_tokens` 错误摘要；修复 `monitor.bounded_tails()` 拼错 `.stderr.log` 文件名及 `runner` 合并覆盖 `max_turns_reached` 的缺陷。
+- 修复 `monitor.status_one` 在 `has_result=True, is_error=False` 但存在非零退出码或 `step` `blocked_terminated=True` 时将 `DONE_ERR` 反转误报为 `DONE_OK` 的严重缺陷，并为 `DONE_UNVERIFIED` 对齐 `finished` 守卫（Closes #71）。
+- 新增纯标准库 `lib/fs.py` 统一提供 Windows `PermissionError` 退避重试原子替换，`skills.atomic_write_text`、`handoff.atomic_write_handoff` 与 `drivers.normalize_jsonl_file` 统一复用（Closes #71）。
+- 修复 `runner._history` 死进程锁强等 30 秒及超时静默丢行，并在先判时效再判活性下消除 PID 复用导致的永久锁阻塞，统一 `try/finally` 释放锁并容忍 Windows `unlink` 竞态（Closes #71）。
+- 修复 `guard._SHELL_WRITE` 对 `tee` / `Tee-Object` 管道写入、无空格重定向（`>`/`>>`）及 `New-Item > ... -ItemType Directory` 豁免段绕过的拦截缺口，并消除 `audit_stop` 重复目录遍历（Closes #71）。
+
+### Changed
+
+- 放宽 `GrokDriver` 默认 `--max-turns` 上限（`A1/A2: 50`、`B1: 60`、`B2: 80`、`ResumeA1/ResumeB: 20`），避免多文件只读审查在输出结论前被过早截断。
+- 更新 `SKILL.md` 与 `assets/config.example.toml` 角色定位：保留 `Sage-S2.1-Flash` 与 `Atria-Dawn` 科研核心优势；扩展 `Sage-S2.1-Flash` 支持与其他模型并行承担 `A1` 硬只读审查与技术调研（禁 `effort="medium"`）；扩展 `Atria-Dawn` 仅独自异步单跑低频 L3 红队深审（`wait` 建议 `--stall-seconds 360`）。
+
 ## [0.4.1] - 2027-01-01
 
 ### Fixed
