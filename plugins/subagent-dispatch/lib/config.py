@@ -8,8 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lib.baselines import carrier_ids
+
 MAX_KEY_FILE_BYTES = 64 * 1024
-HARNESSES = {"grok", "claude", "step", "tianshu"}
+HARNESSES = set(carrier_ids())
 MODEL_KEYS = {
     "harness", "carrier_model", "fallback_harness", "fallback_carrier_model",
     "source", "tags", "default_effort", "timeout_sec", "efforts", "auth_check", "notes",
@@ -112,7 +114,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _unknown(value, MODEL_KEYS, label)
         harness = value.get("harness")
         if harness not in HARNESSES:
-            raise ConfigError(f"{label}.harness 必须是 grok/claude/step/tianshu")
+            raise ConfigError(f"{label}.harness 必须是 {'/'.join(sorted(HARNESSES))}")
         source_kind = value.get("source", "ugw")
         if source_kind not in {"ugw", "direct"}:
             raise ConfigError(f"{label}.source 必须是 ugw/direct")
@@ -132,7 +134,7 @@ def load_config(path: str | Path | None = None) -> Config:
         if "fallback_harness" in value:
             fallback_harness = value["fallback_harness"]
             if fallback_harness not in HARNESSES:
-                raise ConfigError(f"{label}.fallback_harness 必须是 grok/claude/step/tianshu")
+                raise ConfigError(f"{label}.fallback_harness 必须是 {'/'.join(sorted(HARNESSES))}")
             if "fallback_carrier_model" in value:
                 fallback_carrier_model = value["fallback_carrier_model"]
                 if not isinstance(fallback_carrier_model, str) or not fallback_carrier_model.strip():
@@ -162,11 +164,18 @@ def load_config(path: str | Path | None = None) -> Config:
             raise ConfigError(f"$.harnesses 含未知载体: {h_name}")
         if not isinstance(h_val, dict):
             raise ConfigError(f"$.harnesses.{h_name} 必须是表")
-        _unknown(h_val, {"env"}, f"$.harnesses.{h_name}")
+        _unknown(h_val, {"env", "version_policy"}, f"$.harnesses.{h_name}")
         env_raw = h_val.get("env", {})
         if not isinstance(env_raw, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env_raw.items()):
             raise ConfigError(f"$.harnesses.{h_name}.env 必须是字符串键值表")
-        harnesses_cfg[h_name] = {"env": dict(env_raw)}
+        policy = h_val.get("version_policy", {})
+        if not isinstance(policy, dict):
+            raise ConfigError(f"$.harnesses.{h_name}.version_policy 必须是表")
+        _unknown(policy, {"mode"}, f"$.harnesses.{h_name}.version_policy")
+        mode = policy.get("mode", "warn")
+        if mode not in {"warn", "strict", "off"}:
+            raise ConfigError(f"$.harnesses.{h_name}.version_policy.mode 必须是 warn/strict/off")
+        harnesses_cfg[h_name] = {"env": dict(env_raw), "version_policy": {"mode": mode}}
     return Config(source, {"base_url": base_url.rstrip("/"), "api_key": api_key or "", "timeout_sec": timeout}, normalized, secrets, warnings, harnesses_cfg)
 
 

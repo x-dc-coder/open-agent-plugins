@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, step, or tianshu CLI on PATH for the selected model (tianshu-harness requires Node.js ^24.22.1 || ^26.12.1). No PowerShell runtime required.
 metadata:
   plugin: subagent-dispatch
-  version: "0.4.2"
+  version: "0.5.1"
   requires-bins: "grok"
   related-skills: ""
 ---
@@ -47,6 +47,7 @@ metadata:
 ```powershell
 python -S <PLUGIN_ROOT>/lib/cli.py models --capability coding --available-only --json
 python -S <PLUGIN_ROOT>/lib/cli.py doctor --json
+python -S <PLUGIN_ROOT>/lib/cli.py doctor --check-drift --json
 ```
 
 ## 2. Prompt 与显式技能策略
@@ -58,7 +59,7 @@ python -S <PLUGIN_ROOT>/lib/cli.py doctor --json
 - 可复现验证命令与预期结果；
 - Output Contract：文件清单、测试结果、风险与证据；
 - Missing Capability Protocol：缺少工具或技能规范时立即输出 `NEEDS_CAPABILITY: <missing tool/skill and reason>` 并结束；
-- 高推理任务的停止条件：同一工具连续失败两次即停止重试，证据充分后立即收敛输出。
+- **高推理任务的停止条件**：同一工具连续失败两次即停止重试，证据充分后立即收敛输出。对 Loop Transformer 模型（如 `glm-5.4`）的 A1 架构评审，应在 Prompt 中显式限制核心文件读取上限并禁止发散遍历 `vendor/` 或第三方库源码（`ClaudeDriver` A1 默认禁用 `WebFetch`/`WebSearch`）。
 
 每次 `run` 必须声明至少一个 `--skill <name-or-path>` 或 `--no-skill`，且 `--skill` 与 `--no-skill` 不可同时传入。`--skill` 可重复传入多个，按传入顺序叠加注入正文；指向同一技能路径的重复写法只注入一次。不支持逗号分隔，多技能必须写作 `--skill A --skill B`，`--skill A,B` 会被当作单个技能名并因未找到而报错。技能支持显式 `SKILL.md` 路径、`plugin/skill-name` 与裸名；裸名歧义时改用路径。注入前强校验 frontmatter 与 `name:`，合并正文原子写入 `.work/<slug>.merged.prompt.md`。可用 `run --list-skills --json` 查看池。
 
@@ -121,3 +122,20 @@ Verifier Quick-Check Gate：只读、≤3 分钟、≤5 个文件或一条快速
 - `ABORTED_NO_RESULT` / `DONE_ERR` / `STALLED` / `MISSING`：先核对 stderr 与状态（用侧车 `soft_timeout_warned` / `soft_timeout_at` 区分是否曾达软阈值），再更换异构模型交叉诊断。
 - 同一问题连续失败两次：记录 `failure_handoff_brief`，仅保留已验证事实、排除假设与未解决矛盾。
 - 未解决重大分歧或高风险决策：请求用户批准仲裁，仍无法收敛时升级 L3 人工/web 旗舰模型评审。
+
+## 7. 声明式载体基线与版本漂移
+
+载体版本、别名、必需 flags、只读能力、结果事件、sniff 特征、stderr 模式、运行时门槛与已实测的更新抑制项统一登记在 `assets/harness-baselines.json`。新增或升级载体先修改该基线，再运行基线覆盖、状态机与全量回归测试；禁止在业务模块另写版本号或载体清单。
+
+漂移治理分为四层：
+
+- **L0 本地快照**：`doctor --check-drift` 对已注册载体执行无网络 `--version` 与 `--help` 探测，输出 `version:<harness>` 检查项并原子更新 `$XDG_STATE_HOME/agent-plugins/subagent-dispatch/harness-versions.json`。
+- **L1 SessionStart 提醒**：`guard` 只读取快照并 `stat` 已登记路径，零子进程；发现漂移输出 `decision="continue"`、`code="HARNESS_VERSION_DRIFT"`。快照缺失、损坏或检查异常均放行。测试隔离可设置 `SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK=1`。
+- **L2 派发策略**：`run` 启动前按 `[harnesses.<h>.version_policy].mode` 处理漂移。默认 `warn` 记录并继续；`strict` 对 `unverified` / `unknown` 阻断；`incompatible` 始终阻断；`off` 跳过探测。阻断时退出 5，并提示已配置的 `--harness <fallback_harness>` 或 `--allow-drift`。显式放行后侧车写 `drift_overridden=true`。
+- **L3 可选契约探针**：`doctor --smoke --carrier <harness>` 或 `--model <id>` 执行最小无头任务，校验参数接受度、result 形状与退出码，并在侧车标记 `smoke=true`。该模式默认关闭。
+
+每次执行侧车与 `history.jsonl` 记录 `carrier_version`、`drift_status`（`in_baseline` / `unverified` / `incompatible` / `unknown`）及 `drift_overridden`。帮助探测失败或为空时缺失 flags 不参与判定，避免把探测失败误报为契约不兼容。
+
+### 术语消歧：`lib/` 载体 harness 与 `hooks/` 宿主 harness
+
+`lib/` 中的 `harness` 与配置字段 `harness` 指外部执行载体（`grok`、`claude`、`step`、`tianshu`）。`hooks/` 与宿主 Hook 请求中的 `harness` 指运行环境（如 `claude-code`、`grok` 宿主适配器）。两者独立：切换执行载体不切换 Hook 宿主，Hook 宿主也不决定模型绑定。受控升级与回滚步骤见 [harness-upgrade-sop.md](./references/harness-upgrade-sop.md)。

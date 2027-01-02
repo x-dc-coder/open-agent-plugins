@@ -141,6 +141,24 @@ def _stop(request: dict[str, Any]) -> dict[str, Any]:
     return decision("allow")
 
 
+def _session_start() -> dict[str, Any]:
+    if os.environ.get("SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK") == "1":
+        return decision("allow")
+    try:
+        from lib.versions import detect_snapshot_drift, read_snapshot, snapshot_path
+        try:
+            snapshot = read_snapshot(snapshot_path())
+        except (OSError, ValueError):
+            return decision("allow")
+        findings = detect_snapshot_drift(snapshot, {})
+        if not findings:
+            return decision("allow")
+        summary = ", ".join(f"{item['carrier']}={item['reason']}" for item in findings[:8])
+        return decision("continue", f"检测到载体版本漂移: {summary}；请运行 doctor --check-drift 复核", "HARNESS_VERSION_DRIFT")
+    except Exception:
+        return decision("allow")
+
+
 def evaluate(request: Any) -> dict[str, Any]:
     if not isinstance(request, dict):
         return decision("continue", "Hook diagnostic: invalid normalized request.", "HOOK_FAIL_OPEN")
@@ -149,7 +167,7 @@ def evaluate(request: Any) -> dict[str, Any]:
         return decision("allow")
     try:
         if event == "SessionStart":
-            return decision("allow")
+            return _session_start()
         if event == "PreToolUse":
             return _pre_tool(request)
         if event == "PostToolUse":

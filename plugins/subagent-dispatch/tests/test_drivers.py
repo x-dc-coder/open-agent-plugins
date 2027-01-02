@@ -261,7 +261,7 @@ def test_step_b2_schedules_git_worktree(tmp_path: Path) -> None:
     assert spec["pre_commands"] and spec["pre_commands"][0][:3] == ["git", "worktree", "add"]
     assert "s-impl" in spec["cwd"]
     assert spec["argv"][spec["argv"].index("--non-interactive-approval") + 1] == "allow"
-    assert "--non-interactive-denial" not in spec["argv"]
+    assert spec["argv"][spec["argv"].index("--non-interactive-denial") + 1] == "continue"
 
 
 def test_step_rejects_credential_env(tmp_path: Path) -> None:

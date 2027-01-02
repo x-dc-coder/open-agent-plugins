@@ -67,6 +67,41 @@ def test_python_S_guard_session_start_allows() -> None:
     assert json.loads(result.stdout) == {"decision": "allow"}
 
 
+def test_python_S_guard_reports_isolated_version_drift(tmp_path: Path) -> None:
+    from lib.versions import snapshot_path, write_snapshot
+    old = os.environ.get("XDG_STATE_HOME")
+    os.environ["XDG_STATE_HOME"] = str(tmp_path / "state")
+    os.environ.pop("SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK", None)
+    try:
+        write_snapshot(snapshot_path(), {"schema_version": 1, "carriers": {"grok": {
+            "path": str(tmp_path / "missing-carrier"), "drift_status": "incompatible"}}})
+        result = subprocess.run(
+            [str(PYTHON), "-S", str(CLI), "guard", "--event", "SessionStart", "--json"],
+            input='{"event":"SessionStart"}', capture_output=True, text=True, encoding="utf-8",
+            env={**_minimal_env(), "XDG_STATE_HOME": str(tmp_path / "state")}, cwd=PLUGIN_ROOT, timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["decision"] == "continue"
+        assert payload["code"] == "HARNESS_VERSION_DRIFT"
+        script = (
+            "import sys; "
+            f"sys.path.insert(0, {str(PLUGIN_ROOT)!r}); "
+            "from lib.guard import evaluate; evaluate({'event': 'SessionStart'}); "
+            "assert not {'subprocess', 'tomllib', 'urllib.request', 'urllib.error', 'shutil'} & set(sys.modules)"
+        )
+        imported = subprocess.run(
+            [str(PYTHON), "-S", "-c", script], capture_output=True, text=True, encoding="utf-8",
+            env={**_minimal_env(), "XDG_STATE_HOME": str(tmp_path / "state")}, cwd=PLUGIN_ROOT, timeout=10,
+        )
+        assert imported.returncode == 0, imported.stderr
+    finally:
+        if old is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = old
+
+
 def test_python_S_status_reports_done_ok(tmp_path: Path) -> None:
     _write_done_status(tmp_path)
     result = run_stdlib("status", "--dir", str(tmp_path), "--names", "done", "--json")
@@ -243,6 +278,7 @@ def test_importing_cli_keeps_guard_hot_path_stdlib_only() -> None:
         "assert 'urllib.request' not in sys.modules, 'urllib.request imported'; "
         "assert 'urllib.error' not in sys.modules, 'urllib.error imported'; "
         "assert 'subprocess' not in sys.modules, 'subprocess imported'; "
+        "assert 'shutil' not in sys.modules, 'shutil imported'; "
         "nonstdlib=sorted({name.split('.')[0] for name in sys.modules "
         "if name.split('.')[0] not in sys.stdlib_module_names "
         "and name.split('.')[0] not in {'lib', '__main__'}}); "

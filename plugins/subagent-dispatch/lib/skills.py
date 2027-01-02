@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from lib.fs import atomic_replace
+from lib.fs import atomic_write_text
 
 MAX_SKILL_BYTES = 1024 * 1024
 _FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.S)
@@ -77,7 +77,11 @@ def validate_skill(path: str | Path) -> ResolvedSkill:
 
 
 def resolve_skills(specs: Iterable[str], cwd: str | Path, *, extra_roots: Iterable[str | Path] = (), home_dir: str | Path | None = None) -> list[ResolvedSkill]:
-    pool = discover_skill_files(cwd, extra_roots=extra_roots, home_dir=home_dir)
+    specs = [spec.strip() for spec in specs if spec.strip()]
+    def is_explicit(spec: str) -> bool:
+        plugin_spec = "/" in spec and "\\" not in spec and not spec.startswith((".", "~")) and not Path(spec).is_absolute() and not (Path(cwd) / spec).exists()
+        return ((any(sep in spec for sep in ("/", "\\")) and not plugin_spec) or spec.startswith((".", "~")))
+    pool = [] if specs and all(is_explicit(spec) for spec in specs) else discover_skill_files(cwd, extra_roots=extra_roots, home_dir=home_dir)
     results: dict[str, ResolvedSkill] = {}
     for spec in specs:
         spec = spec.strip()
@@ -113,23 +117,6 @@ def list_skills(cwd: str | Path) -> list[dict[str, str]]:
         except SkillError:
             continue
     return rows
-
-
-def atomic_write_text(destination: str | Path, text: str) -> Path:
-    target = Path(destination)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent, delete=False) as handle:
-            temp_path = Path(handle.name)
-            handle.write(text.encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
-        atomic_replace(temp_path, target)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-    return target
 
 
 def merge_skills_into_prompt(prompt_text: str, resolved_skills: Iterable[ResolvedSkill], dest_path: str | Path) -> Path:

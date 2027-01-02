@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -195,6 +194,7 @@ def load_handoff(path: str | Path, kind: str | None = None) -> dict[str, Any]:
 
 def atomic_write_handoff(data: Any, destination: str | Path, kind: str | None = None) -> Path:
     """Validate, fsync a same-directory temporary file, then atomically replace."""
+    import tempfile
     validate_handoff(data, kind)
     target = Path(destination)
     if ".work" not in target.parts:

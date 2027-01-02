@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+### Fixed
+
+- 修复 `tianshu` 在 `A2`/`B2` 外置 worktree 或跨目录 `--dir`/`--prompt-file` 下因提示文件位于 `cwd` 之外触发无头 `read_file` / `request_path_access` 审批阻断的缺陷：启动前自动将提示文件暂存至 `<effective_cwd>/.subagent-dispatch/<filename>` 并以工作区内相对路径传入 `-p`，退出后在 `finally` 中清理临时文件与空目录。
+- 修复 `monitor.status_one` 在心跳正常（`heartbeat_idle_seconds < stall_seconds`）且模型正处于活跃 thinking 段（未达 `--thinking-stall-seconds` 600s 上限）时，因 `idle_seconds >= stall_seconds`（180s）提前误判为 `STALLED` 的缺陷，保障 Loop Transformer（如 `glm-5.4`）长思考正常推进并在超限后准确转入 `THINKING_RUNAWAY`。
+- 修复 `StepDriver`（`PiLikeDriver`）在非只读模式（`A2`/`B1`/`B2`/`ResumeB`）下未显式传 `--non-interactive-denial continue`，导致单条动态命令无法静态分析时直接 `terminate` 中止整轮会话的问题（`A1`/`ResumeA1` 仍保持 `terminate` 硬只读边界）。
+- 在 `ClaudeDriver` 只读模式（`A1`/`ResumeA1`）的 `--disallowedTools` 中补充禁用 `WebFetch` 与 `WebSearch`，防止本地代码评审发散抓取外网导致上下文膨胀。
+
+## [0.5.0] - 2027-01-02
+
+### Added
+
+- 新增声明式 `assets/harness-baselines.json`、guard 安全基线与版本模块、统一业务注册表；四载体版本、flags、结果事件、sniff、运行时与更新抑制均集中登记。
+- 新增 `doctor --check-drift`、`doctor --smoke`、`run --allow-drift` 与 `[harnesses.<h>.version_policy]`；侧车与账本记录 `carrier_version`、`drift_status`、`drift_overridden`。
+- 新增 SessionStart 零子进程漂移提醒与 `harness-versions.json` 原子快照；支持跳过环境变量 `SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK=1`。
+- 新增载体受控升级 SOP 与版本范围、终态优先级、基线 flags 覆盖回归测试。
+
+### Changed
+
+- 终态判定收敛至 `lib/state.py`，驱动、monitor 与 runner 交叉一致；runner 改为单次增量流消费，移除全量 JSONL 常驻与二次解析。
+- runner 拆分为参数校验、运行准备、worktree、流消费、进程监督与终态收尾组件；POSIX 终止改为 SIGTERM 宽限后 SIGKILL。
+- 显式技能路径全部存在时跳过技能树发现；配置与 CLI 载体 choices 从声明式基线动态派生。
+- 文档补充载体版本漂移层级、策略响应及 `lib/` 载体 harness 与 `hooks/` 宿主 harness 的术语边界。
+
 ## [0.4.2] - 2027-01-02
 
 ### Fixed

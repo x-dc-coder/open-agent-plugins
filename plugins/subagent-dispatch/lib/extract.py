@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from lib.baselines import carrier_ids, load_baselines
 from lib.config import ConfigError, load_config
 from lib.drivers import ExecutionPlan, get_driver
 from lib.redact import redact_text
@@ -19,16 +20,10 @@ class ExtractError(RuntimeError):
 
 
 def _infer_carrier(payloads: list[dict[str, Any]]) -> tuple[str, str]:
-    if any(item.get("type") in {"message_end", "agent_end"} for item in payloads):
-        return "step", "step-events"
-    if any(
-        item.get("type") in {"text_delta", "thinking_delta", "turn_complete"}
-        or (item.get("type") == "result" and isinstance(item.get("outcome"), dict))
-        for item in payloads
-    ):
-        return "tianshu", "tianshu-events"
-    if any("structured_output" in item for item in payloads):
-        return "grok", "grok-structured-output"
+    from lib.drivers import DRIVERS
+    for carrier in carrier_ids():
+        if any(DRIVERS[carrier].sniff(payload) for payload in payloads):
+            return carrier, f"{carrier}-events"
     return "claude", "generic-result"
 
 
@@ -46,6 +41,39 @@ def _format_outcome(outcome: dict[str, Any]) -> str:
     if outcome.get("reason"):
         parts.append(f"reason={outcome['reason']}")
     return f"{status} ({', '.join(parts)})" if parts else status
+
+
+def extract_normalized(status: dict[str, Any], out: str | Path, *, secrets: list[str] | None = None) -> dict[str, Any]:
+    """Render an already accumulated sidecar without reading JSONL a second time."""
+    carrier = str(status.get("carrier") or "claude")
+    result_text = str(status.get("result_text") or status.get("result_preview") or "")
+    if not result_text.strip():
+        raise ExtractError("未找到有效 result 或 assistant 文本", 3)
+    outcome = status.get("outcome") if isinstance(status.get("outcome"), dict) else None
+    outcome_line = f"- Outcome: {_format_outcome(outcome)}\n" if outcome else ""
+    duration = int(status.get("duration_ms") or 0)
+    report = (
+        f"# Subagent Dispatch Result\n\n"
+        f"- Model: {status.get('model', 'unknown')}\n"
+        f"- ModelId: {status.get('model_id', 'unknown')}\n"
+        f"- Carrier: {carrier}\n"
+        f"- SessionId: {status.get('session_id') or 'unknown'}\n"
+        f"- State: {status.get('derived_state', 'unknown')}\n"
+        f"{outcome_line}"
+        f"- DurationSec: {duration / 1000:.3f}\n"
+        f"- NumTurns: {status.get('num_turns')}\n\n"
+        f"---\n\n{result_text.strip()}\n"
+    )
+    if secrets is None:
+        try:
+            secrets = load_config().secrets
+        except (ConfigError, OSError, ValueError):
+            secrets = []
+    destination = Path(out)
+    atomic_write_text(destination, redact_text(report, secrets))
+    return {"carrier": carrier, "state": status.get("derived_state"), "result_path": str(destination),
+            "session_id": status.get("session_id") or "unknown", "num_turns": status.get("num_turns"),
+            **({"outcome": outcome} if outcome else {})}
 
 
 def extract(jsonl_path: str | Path | None = None, *, directory: str | Path | None = None, slug: str = "", out: str | Path | None = None) -> dict[str, Any]:
@@ -75,16 +103,21 @@ def extract(jsonl_path: str | Path | None = None, *, directory: str | Path | Non
         if isinstance(payload, dict):
             payloads.append(payload)
     inference_basis = "sidecar"
-    if carrier not in {"grok", "claude", "step", "tianshu"}:
+    if carrier not in carrier_ids(load_baselines()):
         carrier, inference_basis = _infer_carrier(payloads)
     plan = ExecutionPlan(carrier=carrier, mode="A1" if carrier != "tianshu" else "B2", slug=source.name.removesuffix(".jsonl"), out_dir=str(source.parent), model=status.get("model", "unknown"), prompt_text="(extract)")
     driver = get_driver(carrier)
-    normalized = driver.derive_status(plan, lines, exit_code=status.get("exit_code"))
+    raw_exit_code = status.get("carrier_exit_code")
+    if raw_exit_code is None:
+        raw_exit_code = status.get("exit_code")
+    normalized = driver.derive_status(plan, lines, exit_code=raw_exit_code)
     result_text = ""
     assistant_text = ""
     text_deltas: list[str] = []
     for payload in payloads:
         event = driver.normalize_event(payload)
+        if driver.is_result_event(payload.get("type")):
+            event["has_result"] = True
         if event.get("result_text"):
             result_text = str(event["result_text"])
         if event.get("assistant_text"):

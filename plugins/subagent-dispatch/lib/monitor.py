@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from lib.redact import redact_text
+from lib.state import derive_terminal_state
 
 STATES = (
     "MISSING", "STARTING", "RUNNING", "STALLED", "DONE_OK", "DONE_ERR",
@@ -212,6 +213,7 @@ def parse_stderr_terminal(
     *,
     max_bytes: int = 32_768,
     max_lines: int = 80,
+    carrier: str = "",
 ) -> tuple[bool, str | None]:
     """有界读取 stderr 尾部并脱敏，识别 max turns 或提取终态错误摘要。"""
     raw_lines = _tail_lines(Path(path), max_lines, max_bytes=max_bytes)
@@ -233,6 +235,14 @@ def parse_stderr_terminal(
             return False, compact[:300]
 
     error_lines = [line for line in non_empty if _STDERR_ERROR_LINE.search(line)]
+    if carrier:
+        from lib.baselines import load_baselines
+        patterns = load_baselines()["carriers"].get(carrier, {}).get("stderr_patterns", [])
+        matched = [line for line in non_empty if any(re.search(pattern, line) for pattern in patterns)]
+        if any("max" in pattern.lower() and re.search(pattern, masked_text) for pattern in patterns):
+            return True, "Error: max turns reached"
+        if matched and not error_lines:
+            error_lines = matched
     selected = error_lines[-3:] if error_lines else non_empty[-3:]
     summary = " ".join(" | ".join(selected).split())
     summary = redact_text(summary, extra_secrets)[:300]
@@ -323,38 +333,25 @@ def status_one(
 
     stderr_error: str | None = None
     if exited and not has_result and not (status and status.get("timed_out")) and stderr_stat and stderr_stat.st_size > 0:
-        stderr_max_turns, stderr_error = parse_stderr_terminal(stderr)
+        stderr_max_turns, stderr_error = parse_stderr_terminal(stderr, carrier=status.get("carrier", "") if status else "")
         if stderr_max_turns:
             max_turns = True
 
     derived_state = status.get("derived_state") if status else None
     blocked_terminated = bool(status and status.get("blocked_terminated"))
-    raw_exit_code = status.get("exit_code") if status else None
+    raw_exit_code = (status.get("carrier_exit_code") if status and status.get("carrier_exit_code") is not None else status.get("exit_code")) if status else None
     nonzero_exit = isinstance(raw_exit_code, int) and not isinstance(raw_exit_code, bool) and raw_exit_code != 0
     finished = exited or alive is not True
 
-    if max_turns:
-        state = "MAX_TURNS_REACHED"
-    elif ack_timeout:
-        state = "PROMPT_ACK_TIMEOUT"
-    elif finished and derived_state == "DONE_UNVERIFIED":
-        state = "DONE_UNVERIFIED"
-    elif finished and derived_state == "DONE_ERR":
-        state = "DONE_ERR"
-    elif has_result and finished:
-        state = "DONE_ERR" if (is_error or blocked_terminated or nonzero_exit) else "DONE_OK"
-    elif exited:
-        state = "ABORTED_NO_RESULT"
-    elif idle == -1 and status is None:
-        state = "MISSING"
-    elif new_sidecar and heartbeat_idle is not None and heartbeat_idle >= stall_seconds:
-        state = "STALLED"
-    elif idle == -1 or (jsonl_stat is None and debug_stat is None):
-        state = "STARTING" if idle < stall_seconds else "STALLED"
-    elif idle >= stall_seconds:
-        state = "STALLED"
-    else:
-        state = "RUNNING"
+    terminal, _updates = derive_terminal_state({
+        "timed_out": bool(status and status.get("timed_out")),
+        "execution_failed": bool(status and status.get("execution_failed")),
+        "max_turns_reached": max_turns, "prompt_ack_timeout": ack_timeout,
+        "recorded_state": derived_state, "process_exited": exited,
+        "has_result": has_result, "is_error": is_error,
+        "blocked_terminated": blocked_terminated, "raw_exit_code": raw_exit_code,
+        "event_count": int(status.get("event_count", 0)) if status else 0,
+    })
     thinking = status.get("thinking") if status and isinstance(status.get("thinking"), dict) else {}
     thinking_since = parse_time(thinking.get("since_at"))
     if thinking_since is not None:
@@ -373,10 +370,24 @@ def status_one(
         heartbeat_idle is not None and 0 <= heartbeat_idle < stall_seconds
         if new_sidecar else idle >= 0 and idle < stall_seconds
     )
-    if state in ACTIVE_STATES and not exited and heartbeat_ok and (
-        thinking_seconds >= thinking_stall_seconds or thinking_chunks >= thinking_stall_chunks
-    ):
-        state = "THINKING_RUNAWAY"
+    state = terminal
+    if state is None:
+        if idle == -1 and status is None:
+            state = "MISSING"
+        elif new_sidecar and heartbeat_idle is not None and heartbeat_idle >= stall_seconds:
+            state = "STALLED"
+        elif idle == -1 or (jsonl_stat is None and debug_stat is None):
+            state = "STARTING" if idle < stall_seconds else "STALLED"
+        elif not exited and heartbeat_ok and (
+            thinking_seconds >= thinking_stall_seconds or thinking_chunks >= thinking_stall_chunks
+        ):
+            state = "THINKING_RUNAWAY"
+        elif new_sidecar and not exited and heartbeat_ok and thinking_since is not None:
+            state = "RUNNING"
+        elif idle >= stall_seconds:
+            state = "STALLED"
+        else:
+            state = "RUNNING"
     raw_log_bytes = status.get("log_bytes") if status and isinstance(status.get("log_bytes"), dict) else {}
     log_bytes = {
         "jsonl": max(jsonl_stat.st_size if jsonl_stat else 0, _safe_nonnegative_int(raw_log_bytes.get("jsonl"))),

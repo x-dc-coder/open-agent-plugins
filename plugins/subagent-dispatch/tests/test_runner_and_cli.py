@@ -74,10 +74,14 @@ def isolated_env(
 def fake_binary(tmp_path: Path) -> Path:
     bindir = tmp_path / "bin"
     bindir.mkdir()
+    from lib.baselines import load_baselines
+    fake_help = " ".join(load_baselines()["carriers"]["grok"]["required_flags"])
     script = tmp_path / "fake.py"
     script.write_text(
         "import json, os, sys, time\n"
         "mode = os.environ.get('FAKE_MODE', 'ok')\n"
+        "if '--version' in sys.argv or '--help' in sys.argv:\n"
+        "    print('grok 1.0.112 ' + " + repr(fake_help) + "); sys.exit(0)\n"
         "def emit(value): print(json.dumps(value), flush=True)\n"
         "emit({'type':'system','subtype':'init','session_id':'fake-session','model':'fake-model'})\n"
         "if mode == 'abort': sys.exit(1)\n"
@@ -433,7 +437,7 @@ def test_starting_sidecar_is_visible_during_run(tmp_path):
 def test_doctor_success_and_failure_exit_codes(tmp_path, monkeypatch):
     cfg = load_config(config(tmp_path))
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
-    monkeypatch.setattr(doctor_module, "resolve_models", lambda cfg: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda cfg, offline=False: {"models": [], "warnings": []})
     monkeypatch.setattr(
         doctor_module.shutil,
         "which",
@@ -458,7 +462,7 @@ def test_doctor_success_and_failure_exit_codes(tmp_path, monkeypatch):
 def test_help_and_guard_stdlib_gates():
     help_result = subprocess.run([sys.executable, "-S", str(CLI), "--help"], capture_output=True, text=True, encoding="utf-8", timeout=10)
     assert help_result.returncode == 0 and "models" in help_result.stdout
-    guard = subprocess.run([sys.executable, "-S", str(CLI), "guard", "--event", "SessionStart", "--json"], input='{"event":"SessionStart"}', capture_output=True, text=True, encoding="utf-8", timeout=10)
+    guard = subprocess.run([sys.executable, "-S", str(CLI), "guard", "--event", "SessionStart", "--json"], input='{"event":"SessionStart"}', capture_output=True, text=True, encoding="utf-8", timeout=10, env={**os.environ, "SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK": "1"})
     assert guard.returncode == 0 and json.loads(guard.stdout) == {"decision": "allow"}
 
 
@@ -622,7 +626,7 @@ def test_doctor_checks_fallback_harness_binaries_and_tianshu_node(tmp_path, monk
     )
     cfg = load_config(cfg_path)
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
-    monkeypatch.setattr(doctor_module, "resolve_models", lambda c: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     tianshu_bin = fake_bin / ("tianshu.cmd" if os.name == "nt" else "tianshu")
@@ -639,7 +643,7 @@ def test_doctor_checks_fallback_harness_binaries_and_tianshu_node(tmp_path, monk
     )
     payload, code = doctor_module.doctor()
     check_names = {item["name"] for item in payload["checks"]}
-    assert code == 0 and payload["ok"] is True
+    assert code == 0 and payload["ok"] is True, payload
     assert {"binary:claude", "binary:grok", "binary:tianshu", "runtime:tianshu-node"}.issubset(check_names)
 
 
@@ -695,7 +699,7 @@ def test_runner_done_ok_ignores_nonfatal_stderr_warning(tmp_path):
     assert status["last_error"] is None
 
 
-def test_runner_preserves_derive_status_max_turns_reached(tmp_path, monkeypatch):
+def test_runner_preserves_derive_status_max_turns_reached(tmp_path, monkeypatch, isolate_runner_drift_probe):
     import io
     from argparse import Namespace
     from lib import runner as runner_module

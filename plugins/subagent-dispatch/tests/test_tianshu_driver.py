@@ -292,7 +292,7 @@ def test_doctor_validates_tianshu_node_version_gate(
 ) -> None:
     cfg = load_config(_tianshu_config(tmp_path))
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
-    monkeypatch.setattr(doctor_module, "resolve_models", lambda c: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
     fake_bin = tmp_path / "tianshu-dir"
     fake_bin.mkdir()
     tianshu_path = fake_bin / ("tianshu.cmd" if os.name == "nt" else "tianshu")
@@ -364,7 +364,8 @@ def test_tianshu_dry_run_and_long_prompt_file_handoff_in_b2(tmp_path: Path) -> N
     expected_planned = str(dry_dir / ".work" / "ts-dry.merged.prompt.md")
     assert dry_data["planned_prompt_file"] == expected_planned
     dry_p_arg = dry_data["spec"]["argv"][dry_data["spec"]["argv"].index("-p") + 1]
-    assert expected_planned in dry_p_arg
+    assert ".subagent-dispatch/ts-dry.merged.prompt.md" in dry_p_arg
+    assert Path(dry_data["spec"]["stage_prompt_file"]["src"]) == Path(expected_planned).resolve()
 
     long_prompt = "Line 1: review & verify %PATH%!\n" + ("detailed context " * 120)
     run_dir = tmp_path / "run-out"
@@ -460,7 +461,7 @@ def test_worktree_head_changed_and_rivet_dirty_observability(tmp_path: Path) -> 
 def test_doctor_tianshu_rivet_alias_and_sibling_node_resolution(tmp_path: Path, monkeypatch) -> None:
     cfg = load_config(_tianshu_config(tmp_path))
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
-    monkeypatch.setattr(doctor_module, "resolve_models", lambda c: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
     rivet_dir = tmp_path / "node24"
     rivet_dir.mkdir()
     rivet_bin = rivet_dir / ("rivet.cmd" if os.name == "nt" else "rivet")

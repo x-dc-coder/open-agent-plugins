@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from lib.state import StreamAccumulator, derive_terminal_state, initial_sidecar
 from pathlib import Path
 from typing import Any
 
@@ -37,24 +37,21 @@ _GROK_DEFAULT_MAX_TURNS: dict[str, int] = {
 
 _CLAUDE_A1_TOOLS = "Read,Grep,Glob,LS"
 _CLAUDE_EXEC_TOOLS = "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash"
-_CLAUDE_RO_DENY = "Write,Edit,MultiEdit,NotebookEdit,Bash,Task,Agent"
+_CLAUDE_RO_DENY = "Write,Edit,MultiEdit,NotebookEdit,Bash,Task,Agent,WebFetch,WebSearch"
 _CLAUDE_EXEC_DENY = "Task,Agent"
 _CLAUDE_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
-_ALLOWED_ENV_KEYS = {
-    "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK", "STEP_BASE_URL",
-    "RIVET_HOME", "RIVET_CONFIG_PATH", "RIVET_TOOL_PRESET", "RIVET_HEADLESS_MAX_TURNS", "RIVET_STREAM_RESULT_MAX",
-    "RIVET_TELEMETRY_LITE", "RIVET_FRAME_TELEMETRY", "RIVET_NO_CROSS_SESSION",
-    "RIVET_TRUST_PROJECT", "RIVET_NO_UPDATE_CHECK", "RIVET_COMPUTER_USE", "RIVET_LEAN",
+_COMMON_ENV_KEYS = {
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
+COMMON_ENV_KEYS = _COMMON_ENV_KEYS
+_ALLOWED_ENV_KEYS = _COMMON_ENV_KEYS
 _TIANSHU_DEFAULT_ENV = {
     "RIVET_TELEMETRY_LITE": "0",
     "RIVET_FRAME_TELEMETRY": "0",
     "RIVET_NO_CROSS_SESSION": "1",
     "RIVET_TRUST_PROJECT": "0",
-    "RIVET_NO_UPDATE_CHECK": "1",
     "RIVET_COMPUTER_USE": "0",
 }
 _TIANSHU_INLINE_PROMPT_LIMIT = 1024
@@ -129,13 +126,17 @@ def escape_cmd_argument(argument: str) -> str:
 
 
 def resolve_executable(binary: str, *arguments: str) -> list[str]:
-    resolved = shutil.which(binary)
-    if not resolved and binary == "tianshu":
-        resolved = shutil.which("rivet")
+    from lib.baselines import load_baselines
+    baseline = load_baselines()["carriers"].get(binary, {})
+    driver = DRIVERS.get(binary)
+    binary_name = getattr(driver, "binary", "") or baseline.get("binary", binary)
+    aliases = getattr(driver, "binary_aliases", ()) or tuple(baseline.get("aliases", []))
+    candidates = [binary_name, *aliases]
+    resolved = next((path for candidate in candidates if (path := shutil.which(candidate))), None)
     if not resolved:
-        if binary == "tianshu":
-            raise DependencyError("缺少载体二进制 'tianshu'（或兼容别名 'rivet'）；请先安装 tianshu-harness CLI（需要 Node.js ^24.22.1 || ^26.12.1）并确认已加入 PATH")
-        raise DependencyError(f"缺少载体二进制 {binary!r}；请先安装 {binary} CLI 并确认已加入 PATH")
+        aliases = "/".join(str(item) for item in candidates[1:])
+        suffix = f"（或兼容别名 {aliases}）" if aliases else ""
+        raise DependencyError(f"缺少载体二进制 {binary!r}{suffix}；请先安装对应 CLI 并确认已加入 PATH")
     if os.name == "nt" and Path(resolved).suffix.lower() in {".cmd", ".bat"}:
         command = " ".join(escape_cmd_argument(item) for item in (resolved, *arguments))
         # /s strips this outer quote pair, leaving each original argument quoted.
@@ -195,7 +196,8 @@ class ExecutionPlan:
         for key in self.extra_env:
             if _SECRET_ENV_KEY.search(key):
                 raise UnsafeModeError(f"禁止在执行计划中嵌入凭据环境变量: {key}")
-            if key not in _ALLOWED_ENV_KEYS:
+            allowed = _COMMON_ENV_KEYS | DRIVERS.get(self.carrier, CarrierDriver).allowed_env_keys
+            if key not in allowed:
                 raise DriverError(f"未登记的执行计划环境变量: {key}")
 
 
@@ -220,48 +222,52 @@ def _worktree_slug(plan: ExecutionPlan) -> str | None:
 
 
 def _base_status(plan: ExecutionPlan, paths: dict[str, str]) -> dict[str, Any]:
-    now = datetime.now(timezone.utc).isoformat()
-    return {
-        "schema_version": 2,
-        "carrier": plan.carrier,
-        "jsonl_path": paths["jsonl_path"],
-        "debug_path": paths["debug_path"],
-        "session_id": None,
-        "model": plan.model,
-        "started_at": now,
-        "last_event_at": now,
-        "last_progress_at": now,
-        "exited": True,
-        "exited_at": now,
-        "event_count": 0,
-        "assistant_turn_count": 0,
-        "has_result": False,
-        "is_error": False,
-        "result_subtype": None,
-        "num_turns": None,
-        "duration_ms": None,
-        "max_turns_reached": False,
-        "prompt_ack_timeout": False,
-        "permission_error": False,
-        "blocked_terminated": False,
-        "last_error": None,
-        "aborted_without_result": False,
-        "needs_verifier": False,
-        "derived_state": "STARTING",
-    }
+    return initial_sidecar(plan, paths)
 
 
 class CarrierDriver:
     """Base contract for external CLI carriers."""
 
     name: str = ""
+    binary: str = ""
+    binary_aliases: tuple[str, ...] = ()
+    allowed_env_keys: set[str] = set()
+    max_inline_prompt_bytes: int | None = None
     supports_native_worktree: bool = False
     supports_max_turns: bool = False
-    # 当前 grok / claude / step 均无运行中实时注入通道；后续载体接入时再覆写。
     supports_live_request: bool = False
+    result_event_types: tuple[str, ...] = ("result",)
+
+    def runtime_checks(self) -> list[dict[str, Any]]:
+        from lib.baselines import load_baselines
+        return list(load_baselines()["carriers"][self.name].get("runtime_checks", []))
+
+    def stderr_patterns(self) -> tuple[str, ...]:
+        from lib.baselines import load_baselines
+        return tuple(load_baselines()["carriers"][self.name].get("stderr_patterns", []))
+
+    def update_suppression_env(self) -> dict[str, str]:
+        from lib.baselines import load_baselines
+        suppression = load_baselines()["carriers"][self.name].get("update_suppression")
+        return dict(suppression.get("env", {})) if suppression else {}
+
+    def update_suppression_flag(self) -> str:
+        from lib.baselines import load_baselines
+        suppression = load_baselines()["carriers"][self.name].get("update_suppression")
+        return str(suppression.get("flag", "")) if suppression else ""
+
+    def is_result_event(self, event_type: Any) -> bool:
+        from lib.baselines import load_baselines
+        return event_type in load_baselines()["carriers"][self.name].get("result_event_types", [])
+
+    def sniff(self, payload: dict[str, Any]) -> bool:
+        from lib.baselines import load_baselines
+        rule = load_baselines()["carriers"][self.name].get("sniff", {})
+        return any(payload.get("type") in rule.get("any_type", []) for _ in [0]) or (
+            bool(rule.get("any_key")) and rule["any_key"] in payload
+        )
 
     def request_wrap_up(self, plan: ExecutionPlan, status: dict[str, Any] | None = None) -> bool:
-        """尝试向运行中的子进程发送收尾请求；不支持实时注入时保持无副作用并返回 False。"""
         return False
 
     @staticmethod
@@ -300,89 +306,16 @@ class CarrierDriver:
     def normalize_event(self, payload: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
-    def derive_status(
-        self,
-        plan: ExecutionPlan,
-        lines: list[str],
-        exit_code: int | None = None,
-    ) -> dict[str, Any]:
-        paths = _derived_paths(plan)
-        status = _base_status(plan, paths)
-        result_text = ""
-        text_deltas: list[str] = []
-        blocked_terminated = False
-        max_turn: int | None = None
+    def derive_status(self, plan: ExecutionPlan, lines: list[str], exit_code: int | None = None) -> dict[str, Any]:
+        status = initial_sidecar(plan)
+        accumulator = StreamAccumulator(self)
         for raw in lines:
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                payload = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(payload, dict):
-                continue
-            ev = self.normalize_event(payload)
-            status["event_count"] += 1
-            if ev.get("session_id"):
-                status["session_id"] = ev["session_id"]
-            if ev.get("model"):
-                status["model"] = ev["model"]
-            if ev.get("assistant_turn"):
-                status["assistant_turn_count"] += 1
-            if isinstance(ev.get("turn"), int) and not isinstance(ev.get("turn"), bool) and ev["turn"] > 0:
-                max_turn = max(max_turn or 0, ev["turn"])
-            if ev.get("text_delta"):
-                text_deltas.append(str(ev["text_delta"]))
-            if ev.get("assistant_text"):
-                result_text = str(ev["assistant_text"])
-            if ev.get("has_result"):
-                status["has_result"] = True
-                status["is_error"] = bool(ev.get("is_error"))
-                status["result_subtype"] = ev.get("subtype")
-                status["num_turns"] = ev.get("num_turns")
-                status["duration_ms"] = ev.get("duration_ms")
-                if ev.get("max_turns_reached"):
-                    status["max_turns_reached"] = True
-                if ev.get("result_text"):
-                    result_text = str(ev["result_text"])
-                if isinstance(ev.get("outcome"), dict):
-                    status["outcome"] = ev["outcome"]
-            if ev.get("max_turns_reached"):
-                status["max_turns_reached"] = True
-            if ev.get("error_text"):
-                status["last_error"] = str(ev["error_text"])[:300]
-            if ev.get("permission_error"):
-                status["permission_error"] = True
-            if ev.get("blocked_terminated"):
-                blocked_terminated = True
-                status["blocked_terminated"] = True
-
-        if status["max_turns_reached"]:
-            derived = "MAX_TURNS_REACHED"
-        elif status["has_result"]:
-            if status["is_error"] or blocked_terminated or (exit_code is not None and exit_code != 0):
-                derived = "DONE_ERR"
-            else:
-                derived = "DONE_OK"
-        elif exit_code == 0 and status["event_count"] > 0:
-            # Exit 0 without a structured result event must never masquerade as DONE_OK.
-            derived = "DONE_UNVERIFIED"
-            status["needs_verifier"] = True
-        else:
-            derived = "ABORTED_NO_RESULT"
-            status["aborted_without_result"] = True
-
-        if status["num_turns"] is None:
-            if max_turn is not None:
-                status["num_turns"] = max_turn
-            elif status["assistant_turn_count"] > 0:
-                status["num_turns"] = status["assistant_turn_count"]
-        status["derived_state"] = derived
-        if not result_text and text_deltas:
-            result_text = "".join(text_deltas)
-        if result_text:
-            status["result_preview"] = result_text[:500]
+            accumulator.apply(status, accumulator.consume(raw))
+        state, updates = derive_terminal_state({
+            **status, "process_exited": True, "raw_exit_code": exit_code,
+        })
+        status.update(updates)
+        status["derived_state"] = state or "RUNNING"
         return status
 
 
@@ -390,6 +323,7 @@ class GrokDriver(CarrierDriver):
     """Reference driver targeting Grok Build headless CLI."""
 
     name = "grok"
+    binary = "grok"
     supports_native_worktree = True
     supports_max_turns = True
 
@@ -453,7 +387,7 @@ class GrokDriver(CarrierDriver):
             "progress": False,
             "thinking": is_thinking_event(payload),
         }
-        if etype == "result":
+        if self.is_result_event(etype):
             text = payload.get("result")
             is_err = bool(payload.get("is_error"))
             max_turns = (isinstance(subtype, str) and "max_turns" in subtype) or (
@@ -488,6 +422,8 @@ class ClaudeDriver(CarrierDriver):
     """Driver targeting Claude Code CLI (e.g., GLM via ANTHROPIC_BASE_URL)."""
 
     name = "claude"
+    binary = "claude"
+    allowed_env_keys = {"ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK"}
     supports_native_worktree = True
     supports_max_turns = False
 
@@ -524,7 +460,7 @@ class ClaudeDriver(CarrierDriver):
             else:
                 warnings.append(f"claude 未支持 reasoning_effort={plan.reasoning_effort!r}，已忽略")
         if plan.max_turns:
-            warnings.append("claude 2.1.351 无原生 --max-turns，需通过外层 lib/cli.py wait 与 timeout_seconds 兜底")
+            warnings.append("claude 无原生 --max-turns，需通过外层 lib/cli.py wait 与 timeout_seconds 兜底")
         if plan.resume_session_id:
             argv += ["-r", plan.resume_session_id]
         if plan.json_schema:
@@ -554,7 +490,7 @@ class ClaudeDriver(CarrierDriver):
             "progress": False,
             "thinking": is_thinking_event(payload),
         }
-        if etype == "result":
+        if self.is_result_event(etype):
             text = payload.get("result")
             is_err = bool(payload.get("is_error"))
             out.update({
@@ -605,7 +541,7 @@ class PiLikeDriver(CarrierDriver):
                 argv += ["--tool-override", f"{tool}=deny"]
             argv += ["--non-interactive-approval", "deny", "--non-interactive-denial", "terminate"]
         else:
-            argv += ["--approval-mode", "auto", "--non-interactive-approval", "allow"]
+            argv += ["--approval-mode", "auto", "--non-interactive-approval", "allow", "--non-interactive-denial", "continue"]
         if plan.reasoning_effort:
             level = plan.reasoning_effort.lower()
             if level in _STEP_THINKING:
@@ -658,7 +594,7 @@ class PiLikeDriver(CarrierDriver):
                 out["progress"] = bool(out.get("assistant_has_tool_use") or out.get("assistant_text"))
                 if not out["progress"]:
                     out["thinking"] = bool(out["thinking"] or out.get("assistant_has_thinking"))
-        elif etype in {"result", "agent_end"}:
+        elif self.is_result_event(etype):
             status = str(payload.get("status") or "").lower()
             is_err = bool(payload.get("is_error")) or status in {"error", "failed", "aborted"}
             text = payload.get("result") or payload.get("output") or ""
@@ -692,13 +628,20 @@ class PiLikeDriver(CarrierDriver):
 
 
 class StepDriver(PiLikeDriver):
-    """Driver targeting official Step-Code CLI (`step 0.2.1+`)."""
+    """Driver targeting official Step-Code CLI (`step`)."""
 
     name = "step"
     binary = "step"
+    allowed_env_keys = {"STEP_BASE_URL", "STEPCODE_DISABLE_PI_SERVICES"}
+    result_event_types = ("result", "agent_end")
 
     def build_spec(self, plan: ExecutionPlan) -> dict[str, Any]:
         spec = super().build_spec(plan)
+        suppression_flag = self.update_suppression_flag()
+        if suppression_flag:
+            spec["argv"].insert(-1, suppression_flag)
+        for key, value in self.update_suppression_env().items():
+            spec["env"].setdefault(key, value)
         provider = plan.model.split("/", 1)[0] if "/" in plan.model else "step"
         spec["warnings"].append(
             f"运行前可执行只读鉴权探测: step auth check --provider {provider} --json --no-refresh"
@@ -715,6 +658,9 @@ class TianshuDriver(CarrierDriver):
 
     name = "tianshu"
     binary = "tianshu"
+    binary_aliases = ("rivet",)
+    max_inline_prompt_bytes = _TIANSHU_INLINE_PROMPT_LIMIT
+    allowed_env_keys = {"RIVET_HOME", "RIVET_CONFIG_PATH", "RIVET_TOOL_PRESET", "RIVET_HEADLESS_MAX_TURNS", "RIVET_STREAM_RESULT_MAX", "RIVET_TELEMETRY_LITE", "RIVET_FRAME_TELEMETRY", "RIVET_NO_CROSS_SESSION", "RIVET_TRUST_PROJECT", "RIVET_NO_UPDATE_CHECK", "RIVET_COMPUTER_USE", "RIVET_LEAN"}
     supports_native_worktree = False
     supports_max_turns = True
     supports_live_request = False
@@ -769,8 +715,22 @@ class TianshuDriver(CarrierDriver):
         if plan.json_schema:
             warnings.append("tianshu CLI 不支持 --json-schema，已忽略")
 
+        stage_prompt_file: dict[str, str] | None = None
         if plan.prompt_file:
-            prompt = f"Read and follow all instructions in {plan.prompt_file}."
+            base_cwd = Path(plan.cwd or ".").resolve()
+            target_cwd = Path(effective_cwd).resolve() if effective_cwd else base_cwd
+            raw_prompt = Path(plan.prompt_file)
+            resolved_prompt = (base_cwd / raw_prompt).resolve() if not raw_prompt.is_absolute() else raw_prompt.resolve()
+            if resolved_prompt.is_relative_to(target_cwd):
+                rel_prompt = resolved_prompt.relative_to(target_cwd).as_posix()
+                prompt = f"Read and follow all instructions in {rel_prompt}."
+            else:
+                staged_rel = f".subagent-dispatch/{raw_prompt.name}"
+                stage_prompt_file = {
+                    "src": str(resolved_prompt),
+                    "dst": str(target_cwd / ".subagent-dispatch" / raw_prompt.name),
+                }
+                prompt = f"Read and follow all instructions in {staged_rel}."
         else:
             prompt = plan.prompt_text
             if len(prompt) > _TIANSHU_INLINE_PROMPT_LIMIT or "\n" in prompt or "\r" in prompt:
@@ -782,11 +742,13 @@ class TianshuDriver(CarrierDriver):
         env = dict(plan.extra_env)
         for key, value in _TIANSHU_DEFAULT_ENV.items():
             env.setdefault(key, value)
+        for key, value in self.update_suppression_env().items():
+            env.setdefault(key, value)
         if "RIVET_HEADLESS_MAX_TURNS" not in env:
             default_turns = 30 if plan.mode == "A2" else 45 if plan.mode == "B1" else 50 if plan.mode == "B2" else 5
             env["RIVET_HEADLESS_MAX_TURNS"] = str(plan.max_turns or default_turns)
 
-        return {
+        result_spec: dict[str, Any] = {
             "carrier": self.name,
             "mode": plan.mode,
             "argv": argv,
@@ -800,6 +762,9 @@ class TianshuDriver(CarrierDriver):
             "stdin_mode": "devnull",
             "model_id": plan.model,
         }
+        if stage_prompt_file is not None:
+            result_spec["stage_prompt_file"] = stage_prompt_file
+        return result_spec
 
     @staticmethod
     def _compact_outcome(outcome: dict[str, Any]) -> dict[str, Any]:
@@ -862,7 +827,7 @@ class TianshuDriver(CarrierDriver):
             out["error_text"] = msg
             if any(token in msg.lower() for token in ("permission", "approval", "blocked", "denied")):
                 out["permission_error"] = True
-        elif etype == "result":
+        elif self.is_result_event(etype):
             raw_outcome = payload.get("outcome")
             outcome = raw_outcome if isinstance(raw_outcome, dict) else None
             outcome_status = _thinking_marker(outcome.get("status")) if outcome else ""

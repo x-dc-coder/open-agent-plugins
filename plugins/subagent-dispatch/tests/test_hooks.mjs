@@ -23,7 +23,7 @@ const adapters = [
 ];
 
 function childEnv() {
-  const env = { PATH: path.dirname(process.execPath), PYTHONUTF8: '1' };
+  const env = { PATH: path.dirname(process.execPath), PYTHONUTF8: '1', SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK: '1' };
   const systemKeys = new Set([
     'systemroot', 'windir', 'comspec', 'systemdrive', 'patext',
     'temp', 'tmp', 'tmpdir', 'home', 'userprofile', 'localappdata',

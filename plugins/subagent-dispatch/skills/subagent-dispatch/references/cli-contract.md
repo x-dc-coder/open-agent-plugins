@@ -19,8 +19,8 @@
 | 命令 | 关键参数 | 行为 |
 | --- | --- | --- |
 | `models` | `--offline`、`--capability`、`--tag`、`--harness`、`--available-only` | 合并本地与 UGW profiles |
-| `doctor` | 无 | 只读检查配置、UGW、绑定主载体与兜底载体 Harness 及 `auth_check` |
-| `run` | `--model`、可选 `--harness`、`--mode`、`--slug`、`--dir`、`--skill`（可重复）/ `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--resume`、`--timeout-seconds`、`--soft-timeout-ratio`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
+| `doctor` | `--check-drift`、`--smoke`、可选 `--carrier` / `--model` | 默认只读检查配置、UGW、主/兜底载体与鉴权；显式选项启用本地版本快照或无头契约探针 |
+| `run` | `--model`、可选 `--harness`、`--mode`、`--slug`、`--dir`、`--skill`（可重复）/ `--no-skill`、`--prompt-file` / `--prompt-text`、`--dry-run`、`--allow-dirty`、`--allow-drift`、`--resume`、`--timeout-seconds`、`--soft-timeout-ratio`、`--quiet`、thinking/日志阈值 | 唯一执行入口；技能参数必须二选一；默认向 stderr 输出低频进度行 |
 | `plan` | `--model`、可选 `--carrier` / `--harness`、模式与 prompt 参数 | 构建纯数据 ExecutionPlan；未传 `--carrier` 时按模型配置与 `--harness` 推导载体与载体模型 |
 | `extract` | `--jsonl` 或 `--dir` + `--slug`、`--out` | 写 Markdown 元数据与最终结果 |
 | `status` | `--dir`、`--names`、`--stall-seconds`、thinking/日志阈值 | 只读状态快照 |
@@ -53,7 +53,7 @@ python -S <PLUGIN_ROOT>/lib/cli.py run --model <model-id> --mode A2 --slug <slug
 | `--thinking-stall-chunks` | `100000` | 当前连续 thinking chunk 数达到该值时报告 `THINKING_RUNAWAY` |
 | `--log-bytes-limit` | `268435456` | JSONL 与 stderr 实际/侧车累计字节总和超过 256 MiB 时追加 `LOG_BLOAT` 告警 |
 
-新侧车包含 `last_heartbeat_at`（任意 stdout 行到达时间）与 `last_progress_at`（仅有效语义进展刷新）。`status.idle_seconds` 按 `last_progress_at` 计算，`heartbeat_idle_seconds` 按 JSONL/debug mtime 与 `last_heartbeat_at` 的最大值计算；纯 thinking 或未知心跳不会重置进展 idle。旧侧车没有 `last_heartbeat_at`，继续沿用历史 `max(all activity)` 行为。
+新侧车包含 `last_heartbeat_at`（任意 stdout 行到达时间）与 `last_progress_at`（仅有效语义进展刷新）。`status.idle_seconds` 按 `last_progress_at` 计算，`heartbeat_idle_seconds` 按 JSONL/debug mtime 与 `last_heartbeat_at` 的最大值计算；纯 thinking 或未知心跳不会重置进展 idle。当 `heartbeat_idle_seconds < stall_seconds` 且当前处于活跃 thinking 段（`thinking.since_at` 非空且未达 `--thinking-stall-seconds` / `--thinking-stall-chunks`）时，`status` / `wait` 保持 `RUNNING` 而不会在 180 秒提前误报 `STALLED`；跨越 thinking 阈值后直接转为 `THINKING_RUNAWAY`。旧侧车没有 `last_heartbeat_at`，继续沿用历史 `max(all activity)` 行为。
 
 侧车 `thinking` 记录当前/最大/累计 thinking 时长与 chunk 数、分段数和 `since_at`；`log_bytes` 分别记录 JSONL 与 stderr 字节数。`status` / `wait` 返回 `alerts`、`thinking`、`log_bytes`、`runtime_seconds`，新侧车还返回 `heartbeat_idle_seconds`。其中 `alerts` 中的 `THINKING_RUNAWAY` 为高水位标记（一旦单段跨过阈值，后续恢复进展仍保留以留存证据，而活跃态 `state` 仅在当前段超限且心跳未停滞时报告 `THINKING_RUNAWAY`）。`run` 进度行追加 `think=<秒>s/<chunk>c`，`--quiet` 仍完全关闭进度行。wall-clock `--timeout-seconds` 始终优先生效，超时退出 4 并写 `ABORTED_NO_RESULT`。
 
@@ -106,7 +106,7 @@ notes = "Local binding and fallback capabilities."
 - **模式与审批**：`A2` / `B2` 生成外置 `git worktree add --detach` 前置命令并均在隔离 worktree 内透传 `--dangerously-skip-permissions`（避免 `A2` 复现与验证命令因无头审批误报 `blocked`）；`B1` / `ResumeB` 不透传该参数，保留无头 `onApprovalRequired -> false` 的受阻拦截语义并在 `warnings` 提示。新会话传 `--new`，恢复传 `-r <session-id>`；轮数上限通过 `RIVET_HEADLESS_MAX_TURNS` 注入。
 - **Worktree 越权与残留观测**：对于非原生 worktree 载体（`step` / `tianshu`），Runner 在 `pre_commands` 建好 worktree 后记录初始 `HEAD` SHA，子进程结束后核对当前 `HEAD` 与 `.rivet` 目录，向侧车写入 `worktree_head_changed`（`bool`）与 `worktree_rivet_dirty`（`bool`）；若 `worktree_head_changed=true` 则向 `warnings` 追加越权提交告警。
 - **事件流、摘要与提取**：固定携带 `--stream-json --result-details`；归一化覆盖 `system`/`init`、`text_delta`、`thinking_delta`（接入 `THINKING_RUNAWAY`）、`tool_use`、`tool_result`、`phase`、`worker`、`turn_complete`、`error`、`result`（含 `outcome`：`completed` 映射 `DONE_OK`，`partial` / `failed` / `incomplete` / `blocked` / `cancelled` 或非零退出码映射 `DONE_ERR`，`blocked` 置 `permission_error=true`）。`run --json` 顶层摘要 `run.outcome` 同步暴露结构化 `outcome`（含非 `DONE_OK` 终态）。`extract` 自动输出 `- Outcome:` 摘要并脱敏，无 `result` 时拼接 `text_delta` 回退 `INCOMPLETE_ASSISTANT_FALLBACK`。
-- **技能与长 Prompt**：沿用本插件 `--skill` / `--no-skill` 正文注入，不依赖 `tianshu` 原生插件或 `.claude/skills/` 扫描。`prompt_file` 以及 `run` 中超长（>1024 字符）或含换行的 `prompt_text` 统一落盘为 `.work/<slug>.merged.prompt.md`，仅通过 `-p "Read and follow all instructions in <path>."` 传递短引导语，规避 Windows `.cmd` 长度与转义风险；`--dry-run` 保持零写盘，同时在返回数据中给出 `planned_prompt_file` 并按预期路径预览 `spec`。
+- **技能与长 Prompt**：沿用本插件 `--skill` / `--no-skill` 正文注入，不依赖 `tianshu` 原生插件或 `.claude/skills/` 扫描。`prompt_file` 以及 `run` 中超长（>1024 字符）或含换行的 `prompt_text` 统一落盘为 `.work/<slug>.merged.prompt.md`；若该文件位于目标 `cwd`（如 `A2`/`B2` 隔离 worktree）之外，Runner 会在启动前将其临时暂存至 `<effective_cwd>/.subagent-dispatch/<filename>` 并通过 `-p "Read and follow all instructions in .subagent-dispatch/<filename>."` 传递工作区内相对路径（规避无头模式跨工作区 `read_file` / `request_path_access` 审批阻断），子进程退出后在 `finally` 中自动清理该临时目录。`--dry-run` 保持零写盘，同时在返回数据中给出 `planned_prompt_file` 与 `spec.stage_prompt_file` 预览。
 - **平台验收边界**：`tianshu-harness` 官方主要在 macOS/Linux ARM64 完成原生沙箱验收，Windows 原生无轻量内核文件系统沙箱；跨平台使用需结合 `A2`/`B2` 隔离 worktree 与本插件验收门禁。
 
 ## UGW 合并与能力路由
@@ -130,3 +130,44 @@ notes = "Local binding and fallback capabilities."
 - 账本追加到 `$XDG_STATE_HOME/agent-plugins/subagent-dispatch/history.jsonl`（默认 `~/.local/state/...`），使用有超时的锁文件。
 - Step 与 Tianshu 始终关闭 stdin；Claude 的 prompt 文件与短文本统一经 stdin 传递且不进入 argv；Grok 使用 `--prompt-file`；Tianshu 对文件及长/多行 prompt 落盘后以短引导语经 `-p` 传递。Windows `.cmd` / `.bat` 参数逐项引用并中和百分号展开，延迟展开关闭。
 - Windows `.cmd` / `.bat` 通过 COMSPEC 参数数组启动，禁用 `shell=True`。
+
+## 声明式基线与版本漂移
+
+`assets/harness-baselines.json` 的 `schema_version=1`，`carriers` 覆盖 `grok`、`claude`、`step`、`tianshu`。每项包含 `binary`、`aliases`、`tested_range`、`version_probe`、`help_probe`、`required_flags`、只读工具契约、`result_event_types`、`sniff`、`stderr_patterns`、`runtime_checks` 与已实测的 `update_suppression`。`required_flags` 必须覆盖驱动全部合法模式生成的 flags。CLI choices、配置校验、别名解析、extract 推断与 doctor 运行时检查均从该事实源派生。
+
+### L0 / L1：快照与 SessionStart
+
+`doctor --check-drift [--carrier <h>] [--model <id>] --json` 仅执行本地 `--version` / `--help`，每个载体产生 `version:<harness>` 检查项，字段为 `version`、`tested_range`、`drift_status`、`missing_flags`、`reasons`。快照原子写入 `$XDG_STATE_HOME/agent-plugins/subagent-dispatch/harness-versions.json`（默认 `~/.local/state/...`）。检查发现 `incompatible` 或 strict 策略违例时退出 5。
+
+`guard --event SessionStart` 读取该快照并 stat 已登记路径，不启动子进程。无快照、损坏、读取异常或无漂移返回 `{"decision":"allow"}`；有漂移返回 `decision="continue"`、`code="HARNESS_VERSION_DRIFT"` 与 `请运行 doctor --check-drift 复核` 提示。`SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK=1` 跳过该检查。
+
+### L2：run 策略与可追溯字段
+
+配置允许 `[harnesses.<h>]` 使用 `env` 和 `version_policy`；`version_policy` 仅允许 `mode`：
+
+```toml
+[harnesses.grok.version_policy]
+mode = "strict" # warn（默认）/ strict / off
+```
+
+| mode | 行为 |
+| --- | --- |
+| `warn` | `unverified` / `unknown` 写 stderr 告警并继续；`incompatible` 阻断 |
+| `strict` | `in_baseline` 继续；`unverified` / `unknown` / `incompatible` 阻断 |
+| `off` | 跳过探测，写 `carrier_version=null`、`drift_status="unknown"` |
+
+`run --allow-drift` 显式放行漂移，侧车与账本写 `drift_overridden=true`。阻断退出 5，消息包含缺失 flags（若帮助探测成功），并给出模型已配置的 `--harness <fallback_harness>` 或 `--allow-drift` 路径。帮助探测失败或为空时 `required_flags_present=None`，不会因缺失 flags 判 `incompatible`。
+
+运行侧车固定包含 `carrier_exit_code`、`carrier_version`、`drift_status`、`drift_overridden`。`monitor` 判定结果错误时优先使用 `carrier_exit_code`，兼容旧侧车回退 `exit_code`。`drift_status` 四值为 `in_baseline`、`unverified`、`incompatible`、`unknown`。
+
+### L3：opt-in 契约探针
+
+`doctor --smoke --carrier <h>` 或 `doctor --smoke --model <id>` 使用 60 秒上限派发最小 `OK` 任务，检查参数接受度、result 事件与退出码。结果位于 `smoke` 数组，侧车追加 `smoke=true`；任一探针失败退出 5。默认 doctor 不执行网络模型调用。
+
+### 统一终态优先级
+
+`lib/state.py::derive_terminal_state` 是唯一终态事实源，优先级为：`timed_out` / `execution_failed` → `max_turns_reached` → `prompt_ack_timeout` → 已退出且记录 `DONE_ERR` → result 错误/blocked/非零载体退出码 → result 仍活跃 → `DONE_OK` → 仍活跃 → 退出 0 且有事件或记录 `DONE_UNVERIFIED` → `ABORTED_NO_RESULT`。runner 单次增量累加 JSONL，并在同一 `StatusSpec` 上收尾；monitor 与驱动归一化复用该函数。
+
+### 术语消歧
+
+`lib/` 和 `config.toml` 的 `harness` 指外部执行载体；`hooks/` 与 Hook 请求的 `harness` 指宿主适配器。两者独立，切换载体不会切换 Hook 宿主。

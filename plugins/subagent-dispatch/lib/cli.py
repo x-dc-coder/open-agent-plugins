@@ -12,6 +12,8 @@ _PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
+from lib.baselines import carrier_ids
+
 
 class CliError(Exception):
     def __init__(self, message: str, code: int = 2):
@@ -77,16 +79,20 @@ def build_parser() -> argparse.ArgumentParser:
     models.add_argument("--offline", action="store_true")
     models.add_argument("--capability", default="")
     models.add_argument("--tag", default="")
-    models.add_argument("--harness", choices=("grok", "claude", "step", "tianshu"), default="")
+    models.add_argument("--harness", choices=carrier_ids(), default="")
     models.add_argument("--available-only", action="store_true")
 
     doctor = subparsers.add_parser("doctor", help="只读检查配置、UGW、Harness 与鉴权")
     _common(doctor)
+    doctor.add_argument("--check-drift", action="store_true", help="本地探测载体版本与帮助契约并更新快照")
+    doctor.add_argument("--smoke", action="store_true", help="执行最小无头载体契约探针")
+    doctor.add_argument("--carrier", choices=carrier_ids(), default="")
+    doctor.add_argument("--model", default="")
 
     run = subparsers.add_parser("run", help="统一派发模型任务")
     _common(run)
     run.add_argument("--model", default="", help="config.toml 中的模型 ID")
-    run.add_argument("--harness", choices=("grok", "claude", "step", "tianshu"), default="", help="显式覆写目标载体（需匹配主载体或 fallback_harness）")
+    run.add_argument("--harness", choices=carrier_ids(), default="", help="显式覆写目标载体（需匹配主载体或 fallback_harness）")
     run.add_argument("--mode", default="", choices=("A1", "A2", "B1", "B2", "ResumeA1", "ResumeB"))
     run.add_argument("--dir", default="")
     run.add_argument("--slug", default="")
@@ -102,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--list-skills", action="store_true")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--allow-dirty", action="store_true")
+    run.add_argument("--allow-drift", action="store_true", help="显式放行载体漂移")
     run.add_argument("--prompt-file", default="")
     run.add_argument("--prompt-text", default="")
     run.add_argument("--cwd", default="")
@@ -125,8 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     plan = subparsers.add_parser("plan", help="构建 ExecutionPlan 与命令规格（不启动子进程）")
     _common(plan)
-    plan.add_argument("--carrier", choices=("grok", "claude", "step", "tianshu"))
-    plan.add_argument("--harness", choices=("grok", "claude", "step", "tianshu"), default="", help="未传 --carrier 时显式覆写目标载体")
+    plan.add_argument("--carrier", choices=carrier_ids())
+    plan.add_argument("--harness", choices=carrier_ids(), default="", help="未传 --carrier 时显式覆写目标载体")
     plan.add_argument("--mode", required=True, choices=("A1", "A2", "B1", "B2", "ResumeA1", "ResumeB"))
     plan.add_argument("--dir", required=True)
     plan.add_argument("--slug", required=True)
@@ -172,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     norm = subparsers.add_parser("normalize-stream", help="归一化多载体 JSONL 状态摘要")
     _common(norm)
-    norm.add_argument("--carrier", required=True, choices=("grok", "claude", "step", "tianshu"))
+    norm.add_argument("--carrier", required=True, choices=carrier_ids())
     norm.add_argument("--jsonl", required=True)
     norm.add_argument("--slug", default="")
     norm.add_argument("--mode", default="A1")
@@ -197,7 +204,7 @@ def _models(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def _doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     from lib.doctor import doctor
-    return doctor()
+    return doctor(check_drift=args.check_drift, smoke=args.smoke, carrier=args.carrier, model=args.model)
 
 
 def _run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:

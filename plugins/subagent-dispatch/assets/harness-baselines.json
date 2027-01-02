@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "carriers": {
+    "grok": {
+      "binary": "grok",
+      "aliases": [],
+      "tested_range": "^1.0.112",
+      "version_probe": {"args": ["--version"], "timeout_sec": 5},
+      "help_probe": {"args": ["--help"], "timeout_sec": 5},
+      "required_flags": ["-m", "--model", "--output-format", "--include-partial-messages", "--debug-file", "--permission-mode", "--tools", "--disallowed-tools", "--no-plan", "--no-memory", "--no-subagents", "--always-approve", "--disable-web-search", "-w", "--cwd", "--reasoning-effort", "--max-turns", "-r", "--json-schema", "--prompt-file", "-p"],
+      "readonly_tools": ["read_file", "grep", "list_dir", "lsp", "search_tool", "use_tool"],
+      "result_event_types": ["result"],
+      "sniff": {"any_type": [], "any_key": "structured_output"},
+      "stderr_patterns": ["max[ _-]?turns? reached"],
+      "runtime_checks": [],
+      "update_suppression": null
+    },
+    "claude": {
+      "binary": "claude",
+      "aliases": [],
+      "tested_range": "^2.1.351",
+      "version_probe": {"args": ["--version"], "timeout_sec": 5},
+      "help_probe": {"args": ["--help"], "timeout_sec": 5},
+      "required_flags": ["-p", "--print", "--model", "--output-format", "--verbose", "--permission-mode", "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--dangerously-skip-permissions", "-w", "--effort", "-r", "--resume", "--json-schema"],
+      "readonly_tools": ["Read", "Grep", "Glob", "LS"],
+      "result_event_types": ["result"],
+      "sniff": {"any_type": [], "any_key": "structured_output"},
+      "stderr_patterns": ["max[ _-]?turns? reached"],
+      "runtime_checks": [],
+      "update_suppression": null
+    },
+    "step": {
+      "binary": "step",
+      "aliases": [],
+      "tested_range": "0.2.x",
+      "version_probe": {"args": ["--version"], "timeout_sec": 5},
+      "help_probe": {"args": ["--help"], "timeout_sec": 5},
+      "required_flags": ["-p", "--print", "--mode", "--model", "--tools", "--exclude-tools", "--tool-override", "--non-interactive-approval", "--non-interactive-denial", "--approval-mode", "--thinking", "--resume", "--no-session", "--no-update-check", "--cwd"],
+      "readonly_tools": ["read", "grep", "find", "ls"],
+      "result_event_types": ["result", "agent_end"],
+      "sniff": {"any_type": ["message_end", "agent_end"]},
+      "stderr_patterns": ["max[ _-]?turns? reached"],
+      "runtime_checks": [],
+      "update_suppression": {"flag": "--no-update-check", "env": {"STEPCODE_DISABLE_PI_SERVICES": "1"}}
+    },
+    "tianshu": {
+      "binary": "tianshu",
+      "aliases": ["rivet"],
+      "tested_range": "^3.37.10",
+      "version_probe": {"args": ["--version"], "timeout_sec": 5},
+      "help_probe": {"args": ["--help"], "timeout_sec": 5},
+      "required_flags": ["--model", "--provider", "--profile", "--stream-json", "--result-details", "--dangerously-skip-permissions", "-r", "--resume", "--new", "-p", "--print"],
+      "readonly_tools": [],
+      "result_event_types": ["result"],
+      "sniff": {"any_type": ["text_delta", "thinking_delta", "turn_complete"], "any_key": "outcome"},
+      "stderr_patterns": ["max[ _-]?turns? reached", "blocked", "approval"],
+      "runtime_checks": [{"kind": "node_version", "spec": "^24.22.1 || ^26.12.1", "sibling_lookup": true}],
+      "update_suppression": {"env": {"RIVET_NO_UPDATE_CHECK": "1"}}
+    }
+  }
+}

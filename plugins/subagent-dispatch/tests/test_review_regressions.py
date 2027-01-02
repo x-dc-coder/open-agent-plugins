@@ -24,6 +24,7 @@ from lib.redact import redact_text
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "lib" / "cli.py"
+pytestmark = pytest.mark.usefixtures("isolate_runner_drift_probe")
 
 
 def write_config(tmp_path: Path, harness: str = "grok") -> Path:
@@ -51,6 +52,9 @@ def test_01_step_worktree_precommand_and_rollback_use_repository_root(tmp_path, 
     calls = []
 
     def fake_run(command, **kwargs):
+        # Version/help probes are ordered between worktree setup and cleanup.
+        if command[:2] != ["git", "worktree"]:
+            return subprocess.CompletedProcess(command, 0)
         calls.append((command, kwargs))
         if command[:3] == ["git", "worktree", "add"]:
             assert Path(kwargs["cwd"]) == repository
@@ -309,7 +313,7 @@ def test_11_nonempty_api_key_skips_missing_key_file_and_doctor_warns(tmp_path, m
     cfg = load_config(path)
     assert cfg.ugw["api_key"] == "test_direct_secret" and cfg.warnings
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
-    monkeypatch.setattr(doctor_module, "resolve_models", lambda cfg: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda cfg, offline=False: {"models": [], "warnings": []})
     monkeypatch.setattr(doctor_module.shutil, "which", lambda name: "resolved")
     payload, code = doctor_module.doctor()
     assert code == 0 and any("api_key_file" in warning for warning in payload["warnings"])

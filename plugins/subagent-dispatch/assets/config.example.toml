@@ -88,10 +88,17 @@ default_effort = "medium"
 auth_check = ["step", "auth", "check", "--json"]
 
 # Optional non-secret per-harness environment overrides (e.g. proxy for OIDC refresh).
+# version_policy.mode: warn (default) / strict / off.
+# warn records drift and continues; strict blocks unverified/unknown until --allow-drift;
+# off skips version probing and records drift_status="unknown".
+# [harnesses.grok.version_policy]
+# mode = "strict"
 # [harnesses.grok.env]
 # HTTPS_PROXY = "http://proxy.example.invalid:7890"
 # NO_PROXY = "localhost,.example.invalid"
 #
+# [harnesses.tianshu.version_policy]
+# mode = "warn"
 # [harnesses.tianshu.env]
 # RIVET_TOOL_PRESET = "minimal"
 # RIVET_HEADLESS_MAX_TURNS = "30"
