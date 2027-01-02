@@ -92,3 +92,19 @@ def test_cross_state_contract_covers_all_terminal_families(tmp_path, carrier, li
     (tmp_path / "task.jsonl.status.json").write_text(json.dumps(sidecar), encoding="utf-8")
     assert status_one(tmp_path, "task")["state"] == expected
 
+
+def test_stream_accumulator_counts_malformed_lines_without_inflating_events() -> None:
+    from lib.drivers import DRIVERS, ExecutionPlan
+
+    plan = ExecutionPlan(carrier="grok", mode="A1", slug="bad", out_dir=".", model="m", prompt_text="p")
+    acc = StreamAccumulator(DRIVERS["grok"])
+    sidecar = initial_sidecar(plan)
+    assert sidecar["malformed_lines"] == 0
+    acc.apply(sidecar, acc.consume("{not-valid-json"))
+    acc.apply(sidecar, acc.consume("another bad line"))
+    assert sidecar["malformed_lines"] == 2
+    assert sidecar["event_count"] == 0
+    acc.apply(sidecar, acc.consume('{"type":"system","subtype":"init","session_id":"s1"}'))
+    assert sidecar["event_count"] == 1
+    assert sidecar["malformed_lines"] == 2
+

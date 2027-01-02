@@ -348,3 +348,25 @@ def test_status_one_and_wait_never_invert_done_err_to_done_ok(tmp_path: Path, ov
     assert payload["exit_reason"] == "PARTIAL_ANOMALY"
     assert payload["anomalies"] == ["failed"]
     assert payload["remaining_active"] == ["active"]
+
+
+def test_grok_benign_hooks_stderr_does_not_pollute_last_error(tmp_path: Path) -> None:
+    from lib.monitor import parse_stderr_terminal
+
+    stderr_path = tmp_path / "grok.jsonl.stderr.log"
+    stderr_path.write_text(
+        "Hooks loaded with 2 error(s). See /hooks or grok inspect.\n",
+        encoding="utf-8",
+    )
+    max_turns, error = parse_stderr_terminal(stderr_path, carrier="grok")
+    assert max_turns is False
+    assert error is None
+
+    stderr_path.write_text(
+        "Hooks loaded with 1 error(s). See /hooks or grok inspect.\n"
+        "Error: API error (status 503 Service Unavailable)\n",
+        encoding="utf-8",
+    )
+    max_turns, error = parse_stderr_terminal(stderr_path, carrier="grok")
+    assert max_turns is False
+    assert error is not None and "503" in error and "Hooks loaded" not in error

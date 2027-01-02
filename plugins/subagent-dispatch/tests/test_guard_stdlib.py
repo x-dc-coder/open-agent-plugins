@@ -102,6 +102,39 @@ def test_python_S_guard_reports_isolated_version_drift(tmp_path: Path) -> None:
             os.environ["XDG_STATE_HOME"] = old
 
 
+def test_python_S_guard_uses_real_baselines_for_version_range(tmp_path: Path) -> None:
+    from lib.versions import snapshot_path, write_snapshot
+
+    fake_bin = tmp_path / "grok"
+    fake_bin.write_bytes(b"ok")
+    stat = fake_bin.stat()
+    state_dir = tmp_path / "state"
+    env = {**_minimal_env(), "XDG_STATE_HOME": str(state_dir)}
+    old = os.environ.get("XDG_STATE_HOME")
+    os.environ["XDG_STATE_HOME"] = str(state_dir)
+    os.environ.pop("SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK", None)
+    try:
+        # 故意写入 drift_status=in_baseline 但 version=9.0.0，必须靠真实基线 tested_range 检出漂移。
+        write_snapshot(snapshot_path(), {"schema_version": 1, "carriers": {"grok": {
+            "path": str(fake_bin), "version": "grok 9.0.0", "drift_status": "in_baseline",
+            "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}}})
+        result = subprocess.run(
+            [str(PYTHON), "-S", str(CLI), "guard", "--event", "SessionStart", "--json"],
+            input='{"event":"SessionStart"}', capture_output=True, text=True, encoding="utf-8",
+            env=env, cwd=PLUGIN_ROOT, timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["decision"] == "continue"
+        assert payload["code"] == "HARNESS_VERSION_DRIFT"
+        assert "outside_tested_range" in payload["message"]
+    finally:
+        if old is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = old
+
+
 def test_python_S_status_reports_done_ok(tmp_path: Path) -> None:
     _write_done_status(tmp_path)
     result = run_stdlib("status", "--dir", str(tmp_path), "--names", "done", "--json")

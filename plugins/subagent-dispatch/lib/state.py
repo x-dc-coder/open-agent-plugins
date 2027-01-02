@@ -47,7 +47,7 @@ def initial_sidecar(plan: Any, paths: dict[str, str] | None = None, **overrides:
         "schema_version": 2, "carrier": plan.carrier, "model": plan.model,
         "session_id": None, "started_at": now, "last_event_at": now,
         "last_progress_at": now, "exited": True, "exited_at": now,
-        "event_count": 0, "assistant_turn_count": 0, "has_result": False,
+        "event_count": 0, "malformed_lines": 0, "assistant_turn_count": 0, "has_result": False,
         "is_error": False, "result_subtype": None, "num_turns": None,
         "duration_ms": None, "max_turns_reached": False,
         "prompt_ack_timeout": False, "permission_error": False,
@@ -74,13 +74,19 @@ class StreamAccumulator:
         try:
             payload = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
-            return {}
+            return {"_malformed": True}
         return self.consume_payload(payload)
+
+    def record_malformed(self, status: dict[str, Any]) -> None:
+        status["malformed_lines"] = int(status.get("malformed_lines", 0)) + 1
 
     def consume_payload(self, payload: Any) -> dict[str, Any]:
         return self.driver.normalize_event(payload) if isinstance(payload, dict) else {}
 
     def apply(self, status: dict[str, Any], event: dict[str, Any] | None = None) -> None:
+        if event is not None and event.get("_malformed"):
+            self.record_malformed(status)
+            return
         if event is not None:
             is_result = bool(event.get("has_result"))
             checker = getattr(self.driver, "is_result_event", None)

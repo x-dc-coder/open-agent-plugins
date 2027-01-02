@@ -21,7 +21,7 @@ from lib.doctor import probe_carrier_help_flags, probe_carrier_version
 from lib.extract import extract, extract_normalized
 from lib.fs import atomic_write_text
 from lib.monitor import parse_stderr_terminal, process_alive
-from lib.redact import redact_text
+from lib.redact import redact_jsonl_line, redact_text, redact_value
 from lib.skills import merge_skills_into_prompt, resolve_skills
 from lib.state import StreamAccumulator, derive_terminal_state, initial_sidecar
 from lib.versions import classify_drift, snapshot_path, state_directory
@@ -38,11 +38,7 @@ def _now() -> str:
 
 
 def _safe(value: Any, secrets: list[str]) -> Any:
-    if isinstance(value, dict):
-        return {key: _safe(item, secrets) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_safe(item, secrets) for item in value]
-    return redact_text(value, secrets) if isinstance(value, str) else value
+    return redact_value(value, secrets)
 
 
 def write_status(path: Path, status: dict[str, Any], secrets: list[str]) -> None:
@@ -280,10 +276,6 @@ def _needs_inline_prompt_file(plan: ExecutionPlan, skills: list[Any], driver: Ca
                 (len(plan.prompt_text.encode("utf-8")) > limit or "\n" in plan.prompt_text or "\r" in plan.prompt_text))
 
 
-def _needs_tianshu_prompt_file(plan: ExecutionPlan, skills: list[Any]) -> bool:
-    return _needs_inline_prompt_file(plan, skills)
-
-
 def _worktree_head(path: Path) -> str | None:
     try:
         probe = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, stdin=subprocess.DEVNULL,
@@ -316,6 +308,9 @@ def _prepare_worktree(ctx: dict[str, Any], status: dict[str, Any]) -> tuple[subp
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     if worktree_path is not None and worktree_path.exists():
         initial_head = _worktree_head(worktree_path)
+        ctx["had_rivet_before"] = (worktree_path / ".rivet").exists()
+    else:
+        ctx["had_rivet_before"] = False
     _drift_response(ctx, ctx["args"])
     stage_info = spec.get("stage_prompt_file")
     if isinstance(stage_info, dict) and stage_info.get("src") and stage_info.get("dst"):
@@ -385,14 +380,27 @@ class _StreamPump:
         assert self.process.stdout is not None
         with self.jsonl_path.open("a", encoding="utf-8", newline="\n") as output:
             for raw in self.process.stdout:
-                masked = redact_text(raw.decode("utf-8", errors="replace").rstrip("\r\n"), self.ctx["cfg"].secrets)
+                raw_line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                masked, payload, malformed = redact_jsonl_line(raw_line, self.ctx["cfg"].secrets)
                 output.write(masked + "\n")
                 output.flush()
-                event = self.accumulator.consume(masked)
+                line_bytes = len((masked + "\n").encode("utf-8"))
+                if malformed:
+                    with self.lock:
+                        self.accumulator.record_malformed(self.status)
+                        self.status["log_bytes"]["jsonl"] += line_bytes
+                        if time.monotonic() - self.last_write >= 15:
+                            self.flush()
+                    continue
+                if payload is None:
+                    with self.lock:
+                        self.status["log_bytes"]["jsonl"] += line_bytes
+                    continue
+                event = self.accumulator.consume_payload(payload)
                 with self.lock:
                     _apply_event(self.status, event)
                     self.accumulator.apply(self.status, event)
-                    self.status["log_bytes"]["jsonl"] += len((masked + "\n").encode("utf-8"))
+                    self.status["log_bytes"]["jsonl"] += line_bytes
                     thinking_limit = self._thinking_limit()
                     self.thinking_limit_written = self.thinking_limit_written or thinking_limit
                     if time.monotonic() - self.last_write >= 15 or event.get("has_result") or event.get("error_text") or self.status["event_count"] == 1 or thinking_limit:
@@ -464,14 +472,31 @@ def _supervise_process(process: subprocess.Popen, pump: _StreamPump, timeout: in
     return False
 
 
+def _rivet_is_untracked(worktree_path: Path) -> bool:
+    try:
+        probe = subprocess.run(["git", "ls-files", ".rivet"], cwd=worktree_path, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, encoding="utf-8", timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return probe.returncode == 0 and not (probe.stdout or "").strip()
+
+
 def _inspect_worktree_post(status: dict[str, Any], process: subprocess.Popen | None,
-                           worktree_path: Path | None, initial_head: str | None) -> None:
+                           worktree_path: Path | None, initial_head: str | None,
+                           *, had_rivet_before: bool = False) -> None:
     if worktree_path is None or not worktree_path.exists() or process is None:
         return
     current = _worktree_head(worktree_path)
     changed = bool(initial_head and current and initial_head != current)
     status["worktree_head_changed"] = changed
-    status["worktree_rivet_dirty"] = (worktree_path / ".rivet").exists()
+    rivet_dir = worktree_path / ".rivet"
+    rivet_exists = rivet_dir.exists()
+    status["worktree_rivet_dirty"] = rivet_exists
+    rivet_cleaned = False
+    if rivet_exists and not had_rivet_before and _rivet_is_untracked(worktree_path):
+        shutil.rmtree(rivet_dir, ignore_errors=True)
+        rivet_cleaned = not rivet_dir.exists()
+    status["worktree_rivet_cleaned"] = rivet_cleaned
     if changed:
         warnings = list(status.get("warnings") or [])
         warnings.append(f"worktree HEAD 在子进程执行期间由 {initial_head[:12]} 变更为 {current[:12]}，可能存在越权 git commit，请在合并前核查提交历史")
@@ -533,7 +558,8 @@ def _finalize_run(ctx: dict[str, Any], status: dict[str, Any], process: subproce
     if worktree_path is not None and not worktree_path.exists():
         status["worktree_path"] = None
     else:
-        _inspect_worktree_post(status, process, worktree_path, initial_head)
+        _inspect_worktree_post(status, process, worktree_path, initial_head,
+                               had_rivet_before=bool(ctx.get("had_rivet_before", False)))
     raw_exit = process.returncode if process is not None else status.get("carrier_exit_code")
     state, updates = derive_terminal_state({
         **status, "timed_out": timed_out, "execution_failed": execution_failed,
@@ -565,6 +591,9 @@ def _finalize_run(ctx: dict[str, Any], status: dict[str, Any], process: subproce
         code = 3
     if code_hint is not None:
         code = code_hint
+    malformed_count = int(final.get("malformed_lines") or 0)
+    if final["derived_state"] != "DONE_OK" and malformed_count > 0 and not final.get("last_error"):
+        final["last_error"] = f"检测到 {malformed_count} 行损坏的 JSONL 事件流"
     final["exit_code"] = code
     result_path = None
     result_error = None
@@ -630,12 +659,18 @@ def run(args) -> tuple[dict[str, Any], int]:
     started = time.monotonic()
     started_at = _now()
     version, drift_status = None, "unknown"
+    primary_harness = ctx["model_cfg"].get("harness") or plan.carrier
     status = initial_sidecar(plan, {
         "jsonl_path": str(jsonl_path), "status_path": str(status_path), "stderr_path": str(stderr_path),
         "debug_path": str(directory / f"{args.slug}.debug.log"),
     }, run_id=args.slug, model_id=ctx["model_id"], mode=plan.mode, wrapper_pid=os.getpid(), pid=None,
         exited=False, started_at=started_at, last_event_at=started_at, last_heartbeat_at=started_at,
         last_progress_at=started_at, worktree_path=None, thinking=_empty_thinking(),
+        reasoning_effort=plan.reasoning_effort or None,
+        primary_harness=primary_harness,
+        fallback_used=bool(plan.carrier != primary_harness),
+        task_summary=redact_text(str(getattr(args, "task_summary", "") or "").strip(), ctx["cfg"].secrets)[:300] or None,
+        skills=[item.name for item in ctx["skills"]],
         log_bytes={"jsonl": 0, "stderr": 0}, timeout_seconds=plan.timeout_seconds,
         soft_timeout_ratio=ratio, soft_timeout_warned=False, soft_timeout_at=None,
         soft_timeout_delivery="sidecar+stderr+wait-alert" if ratio > 0 else "disabled",

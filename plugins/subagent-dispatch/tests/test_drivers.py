@@ -84,12 +84,12 @@ def test_grok_driver_a1_and_b2_contract(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "mode,expected_turns",
     [
-        ("A1", "50"),
-        ("A2", "50"),
-        ("B1", "60"),
-        ("B2", "80"),
-        ("ResumeA1", "20"),
-        ("ResumeB", "20"),
+        ("A1", "80"),
+        ("A2", "100"),
+        ("B1", "120"),
+        ("B2", "160"),
+        ("ResumeA1", "50"),
+        ("ResumeB", "60"),
     ],
 )
 def test_grok_driver_default_max_turns_and_explicit_override(
@@ -260,8 +260,31 @@ def test_step_b2_schedules_git_worktree(tmp_path: Path) -> None:
     spec = get_driver("step").build_spec(plan)
     assert spec["pre_commands"] and spec["pre_commands"][0][:3] == ["git", "worktree", "add"]
     assert "s-impl" in spec["cwd"]
+    assert "--approval-mode" not in spec["argv"]
+    assert spec["env"]["STEP_PERMISSION_PRESET"] == "full-access"
     assert spec["argv"][spec["argv"].index("--non-interactive-approval") + 1] == "allow"
     assert spec["argv"][spec["argv"].index("--non-interactive-denial") + 1] == "continue"
+
+    spec_a2 = get_driver("step").build_spec(
+        _make_plan(
+            tmp_path, carrier="step", mode="A2", slug="s-rev", model="step/step-5",
+            prompt_text="review", cwd=str(tmp_path), extra_env={"STEP_PERMISSION_PRESET": "approve-for-me"},
+        )
+    )
+    assert "--approval-mode" not in spec_a2["argv"]
+    assert spec_a2["env"]["STEP_PERMISSION_PRESET"] == "approve-for-me"
+
+    for inplace_mode in ("B1", "ResumeB"):
+        spec_inplace = get_driver("step").build_spec(
+            _make_plan(
+                tmp_path, carrier="step", mode=inplace_mode, slug="s-inplace", model="step/step-5",
+                prompt_text="edit", cwd=str(tmp_path),
+                resume_session_id="sess-1" if inplace_mode == "ResumeB" else "",
+            )
+        )
+        assert "--approval-mode" in spec_inplace["argv"]
+        assert spec_inplace["argv"][spec_inplace["argv"].index("--approval-mode") + 1] == "auto"
+        assert "STEP_PERMISSION_PRESET" not in spec_inplace["env"]
 
 
 def test_step_rejects_credential_env(tmp_path: Path) -> None:

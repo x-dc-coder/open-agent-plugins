@@ -27,12 +27,12 @@ _GROK_EXEC_TOOLS = (
 )
 _GROK_RO_DENY = "write,edit,search_replace,apply_patch,run_terminal_cmd"
 _GROK_DEFAULT_MAX_TURNS: dict[str, int] = {
-    "A1": 50,
-    "A2": 50,
-    "B1": 60,
-    "B2": 80,
-    "ResumeA1": 20,
-    "ResumeB": 20,
+    "A1": 80,
+    "A2": 100,
+    "B1": 120,
+    "B2": 160,
+    "ResumeA1": 50,
+    "ResumeB": 60,
 }
 
 _CLAUDE_A1_TOOLS = "Read,Grep,Glob,LS"
@@ -53,6 +53,15 @@ _TIANSHU_DEFAULT_ENV = {
     "RIVET_NO_CROSS_SESSION": "1",
     "RIVET_TRUST_PROJECT": "0",
     "RIVET_COMPUTER_USE": "0",
+    "RIVET_LEAN": "1",
+    "RIVET_SANDBOX": "0",
+    "RIVET_HOOKS_DISABLED": "dream-distill,skill-distill,anchor-break-scout",
+}
+_TIANSHU_DEFAULT_MAX_TURNS: dict[str, int] = {
+    "A2": 60,
+    "B1": 80,
+    "B2": 100,
+    "ResumeB": 40,
 }
 _TIANSHU_INLINE_PROMPT_LIMIT = 1024
 _STEP_A1_TOOLS = "read,grep,find,ls"
@@ -540,6 +549,9 @@ class PiLikeDriver(CarrierDriver):
             for tool in _STEP_A1_DENY.split(","):
                 argv += ["--tool-override", f"{tool}=deny"]
             argv += ["--non-interactive-approval", "deny", "--non-interactive-denial", "terminate"]
+        elif plan.mode in WORKTREE_MODES:
+            # 隔离 worktree 中不传 --approval-mode auto，避免覆盖 STEP_PERMISSION_PRESET。
+            argv += ["--non-interactive-approval", "allow", "--non-interactive-denial", "continue"]
         else:
             argv += ["--approval-mode", "auto", "--non-interactive-approval", "allow", "--non-interactive-denial", "continue"]
         if plan.reasoning_effort:
@@ -632,7 +644,7 @@ class StepDriver(PiLikeDriver):
 
     name = "step"
     binary = "step"
-    allowed_env_keys = {"STEP_BASE_URL", "STEPCODE_DISABLE_PI_SERVICES"}
+    allowed_env_keys = {"STEP_BASE_URL", "STEPCODE_DISABLE_PI_SERVICES", "STEP_PERMISSION_PRESET"}
     result_event_types = ("result", "agent_end")
 
     def build_spec(self, plan: ExecutionPlan) -> dict[str, Any]:
@@ -642,6 +654,8 @@ class StepDriver(PiLikeDriver):
             spec["argv"].insert(-1, suppression_flag)
         for key, value in self.update_suppression_env().items():
             spec["env"].setdefault(key, value)
+        if plan.mode in WORKTREE_MODES:
+            spec["env"].setdefault("STEP_PERMISSION_PRESET", "full-access")
         provider = plan.model.split("/", 1)[0] if "/" in plan.model else "step"
         spec["warnings"].append(
             f"运行前可执行只读鉴权探测: step auth check --provider {provider} --json --no-refresh"
@@ -660,7 +674,12 @@ class TianshuDriver(CarrierDriver):
     binary = "tianshu"
     binary_aliases = ("rivet",)
     max_inline_prompt_bytes = _TIANSHU_INLINE_PROMPT_LIMIT
-    allowed_env_keys = {"RIVET_HOME", "RIVET_CONFIG_PATH", "RIVET_TOOL_PRESET", "RIVET_HEADLESS_MAX_TURNS", "RIVET_STREAM_RESULT_MAX", "RIVET_TELEMETRY_LITE", "RIVET_FRAME_TELEMETRY", "RIVET_NO_CROSS_SESSION", "RIVET_TRUST_PROJECT", "RIVET_NO_UPDATE_CHECK", "RIVET_COMPUTER_USE", "RIVET_LEAN"}
+    allowed_env_keys = {
+        "RIVET_HOME", "RIVET_CONFIG_PATH", "RIVET_TOOL_PRESET", "RIVET_HEADLESS_MAX_TURNS",
+        "RIVET_STREAM_RESULT_MAX", "RIVET_TELEMETRY_LITE", "RIVET_FRAME_TELEMETRY",
+        "RIVET_NO_CROSS_SESSION", "RIVET_TRUST_PROJECT", "RIVET_NO_UPDATE_CHECK",
+        "RIVET_COMPUTER_USE", "RIVET_LEAN", "RIVET_SANDBOX", "RIVET_HOOKS_DISABLED",
+    }
     supports_native_worktree = False
     supports_max_turns = True
     supports_live_request = False
@@ -695,7 +714,8 @@ class TianshuDriver(CarrierDriver):
         else:
             argv += ["--model", plan.model]
 
-        argv += ["--profile", "lean", "--stream-json", "--result-details"]
+        profile = "subagent-headless" if plan.mode in WORKTREE_MODES else "lean"
+        argv += ["--profile", profile, "--stream-json", "--result-details"]
         if plan.mode in WORKTREE_MODES:
             argv += ["--dangerously-skip-permissions"]
         else:
@@ -745,7 +765,7 @@ class TianshuDriver(CarrierDriver):
         for key, value in self.update_suppression_env().items():
             env.setdefault(key, value)
         if "RIVET_HEADLESS_MAX_TURNS" not in env:
-            default_turns = 30 if plan.mode == "A2" else 45 if plan.mode == "B1" else 50 if plan.mode == "B2" else 5
+            default_turns = _TIANSHU_DEFAULT_MAX_TURNS.get(plan.mode, 60)
             env["RIVET_HEADLESS_MAX_TURNS"] = str(plan.max_turns or default_turns)
 
         result_spec: dict[str, Any] = {

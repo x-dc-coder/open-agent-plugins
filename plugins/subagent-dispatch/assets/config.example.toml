@@ -65,7 +65,7 @@ carrier_model = "sage-s2.1-flash"
 source = "ugw"
 tags = ["research", "data-analysis", "retrospective", "writing-zh", "review"]
 default_effort = "high"
-timeout_sec = 1200
+timeout_sec = 2400
 efforts = { low = ["writing-zh", "retrospective"], high = ["research", "data-analysis", "review", "analysis"] }
 notes = "Research core: data analysis, experiment retrospective, and academic/ZH writing. Also supports parallel A1 hard read-only cross-review & technical research (~73 TPS, prefix cache, --json-schema). MUST use low or high; NEVER use effort='medium' (upstream HTTP 400). Does not replace glm-5.3-flash Quick-Check Gate or step-5/tianshu Mode-B coding."
 
@@ -75,9 +75,9 @@ carrier_model = "atria-dawn"
 source = "ugw"
 tags = ["research", "theory", "math", "proof", "deep-review"]
 default_effort = "high"
-timeout_sec = 1800
+timeout_sec = 3600
 efforts = { high = ["research", "theory", "math", "proof", "deep-review"] }
-notes = "Research core: deep reasoning, math, and theoretical analysis. Engineering extension: solo async L3 red-team security/contract deep-review and hard debugging only. Do NOT run in parallel review barriers (low throughput, no prefix cache); monitor with --stall-seconds 360 and timeout_sec >= 1800; keep off routine review/coding tags."
+notes = "Research core: deep reasoning, math, and theoretical analysis. Engineering extension: solo async L3 red-team security/contract deep-review and hard debugging only. Do NOT run in parallel review barriers (low throughput, no prefix cache); monitor with --stall-seconds 360 and timeout_sec >= 3600; keep off routine review/coding tags."
 
 [models.local-step]
 harness = "step"

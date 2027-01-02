@@ -12,6 +12,7 @@
       "result_event_types": ["result"],
       "sniff": {"any_type": [], "any_key": "structured_output"},
       "stderr_patterns": ["max[ _-]?turns? reached"],
+      "benign_stderr_patterns": ["(?i)^Hooks loaded with \\d+ error\\(s\\)\\.\\s*See /hooks or grok inspect\\.$"],
       "runtime_checks": [],
       "update_suppression": null
     },
@@ -40,6 +41,7 @@
       "result_event_types": ["result", "agent_end"],
       "sniff": {"any_type": ["message_end", "agent_end"]},
       "stderr_patterns": ["max[ _-]?turns? reached"],
+      "benign_stderr_patterns": ["(?i)^Hooks loaded with \\d+ error\\(s\\)\\.\\s*See /hooks or grok inspect\\.$"],
       "runtime_checks": [],
       "update_suppression": {"flag": "--no-update-check", "env": {"STEPCODE_DISABLE_PI_SERVICES": "1"}}
     },
@@ -54,7 +56,10 @@
       "result_event_types": ["result"],
       "sniff": {"any_type": ["text_delta", "thinking_delta", "turn_complete"], "any_key": "outcome"},
       "stderr_patterns": ["max[ _-]?turns? reached", "blocked", "approval"],
-      "runtime_checks": [{"kind": "node_version", "spec": "^24.22.1 || ^26.12.1", "sibling_lookup": true}],
+      "runtime_checks": [
+        {"kind": "node_version", "spec": "^24.22.1 || ^26.12.1", "sibling_lookup": true},
+        {"kind": "rivet_headless_profile", "profile": "subagent-headless", "required_approval": "dangerously-skip-permissions"}
+      ],
       "update_suppression": {"env": {"RIVET_NO_UPDATE_CHECK": "1"}}
     }
   }

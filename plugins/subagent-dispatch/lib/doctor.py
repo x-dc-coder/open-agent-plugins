@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -82,9 +84,55 @@ def _resolve_tianshu_node(tianshu_binary: str | None) -> str | None:
     return shutil.which("node")
 
 
-def _runtime_check(harness: str, binary: str | None, check: dict[str, Any]) -> dict[str, Any]:
-    name = f"runtime:{harness}-node" if check.get("kind") == "node_version" else f"runtime:{harness}"
-    if check.get("kind") != "node_version":
+def _resolve_rivet_home(cfg: Any | None = None) -> Path:
+    if cfg is not None:
+        configured = cfg.harnesses.get("tianshu", {}).get("env", {}).get("RIVET_HOME")
+        if configured:
+            return Path(configured).expanduser()
+    env_home = os.environ.get("RIVET_HOME")
+    if env_home:
+        return Path(env_home).expanduser()
+    if os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / ".rivet"
+        return Path.home() / "AppData" / "Local" / ".rivet"
+    return Path.home() / ".rivet"
+
+
+def _check_rivet_headless_profile(harness: str, check: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
+    profile = str(check.get("profile") or "subagent-headless")
+    required_approval = str(check.get("required_approval") or "dangerously-skip-permissions")
+    name = f"runtime:{harness}-profile:{profile}"
+    profile_path = _resolve_rivet_home(cfg) / "profiles" / f"{profile}.json"
+    hint = (
+        f"请创建 {profile_path}，内容至少包含 "
+        f'{{"agent": {{"approval": "{required_approval}"}}}}'
+    )
+    if not profile_path.is_file():
+        return {"name": name, "ok": False, "path": str(profile_path), "detail": f"缺少无头 profile 文件：{hint}"}
+    try:
+        data = json.loads(profile_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return {"name": name, "ok": False, "path": str(profile_path), "detail": f"无头 profile 无法读取或不是合法 JSON（{exc}）：{hint}"}
+    agent = data.get("agent") if isinstance(data, dict) else None
+    approval = agent.get("approval") if isinstance(agent, dict) else None
+    if approval != required_approval:
+        return {
+            "name": name,
+            "ok": False,
+            "path": str(profile_path),
+            "detail": f"无头 profile agent.approval 当前为 {approval!r}，要求 {required_approval!r}：{hint}",
+        }
+    return {"name": name, "ok": True, "path": str(profile_path), "detail": ""}
+
+
+def _runtime_check(harness: str, binary: str | None, check: dict[str, Any], cfg: Any | None = None) -> dict[str, Any]:
+    kind = check.get("kind")
+    if kind == "rivet_headless_profile":
+        return _check_rivet_headless_profile(harness, check, cfg=cfg)
+    name = f"runtime:{harness}-node" if kind == "node_version" else f"runtime:{harness}"
+    if kind != "node_version":
         return {"name": name, "ok": False, "detail": "未知运行时检查"}
     node_bin = _resolve_tianshu_node(binary)
     requirement = str(check.get("spec", ""))
@@ -168,7 +216,10 @@ def doctor(check_drift: bool = False, smoke: bool = False, carrier: str = "", mo
         checks.append({"name": f"binary:{harness}", "ok": binary is not None, "path": binary})
         from lib.drivers import get_driver
         for runtime in get_driver(harness).runtime_checks():
-            checks.append(_runtime_check(harness, binary, runtime))
+            if runtime.get("kind") == "rivet_headless_profile":
+                checks.append(_runtime_check(harness, binary, runtime, cfg=cfg))
+            else:
+                checks.append(_runtime_check(harness, binary, runtime))
     version_records: dict[str, Any] = {}
     if check_drift:
         for harness in harnesses:
@@ -229,11 +280,27 @@ def doctor(check_drift: bool = False, smoke: bool = False, carrier: str = "", mo
                 model_id = next((key for key, item in cfg.models.items() if item["harness"] == harness), "")
             if not model_id:
                 raise DoctorError(f"无法为载体 {harness} 选择模型", 2)
+            smoke_temp_dir: tempfile.TemporaryDirectory[str] | None = None
+            smoke_cwd = os.getcwd()
+            smoke_prompt = "Reply with exactly OK and no other text."
+            smoke_max_turns = 1
+            if harness == "tianshu":
+                smoke_temp_dir = tempfile.TemporaryDirectory(prefix="subagent-dispatch-smoke-")
+                repo_path = Path(smoke_temp_dir.name)
+                subprocess.run(["git", "init", "-b", "main"], cwd=repo_path, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.email", "smoke@example.invalid"], cwd=repo_path, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.name", "Smoke"], cwd=repo_path, check=True, capture_output=True)
+                (repo_path / "README.md").write_text("smoke probe\n", encoding="utf-8")
+                subprocess.run(["git", "add", "README.md"], cwd=repo_path, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "smoke init"], cwd=repo_path, check=True, capture_output=True)
+                smoke_cwd = str(repo_path)
+                smoke_prompt = "Use a file or shell tool to inspect README.md inside this workspace, then reply with exactly OK and no other text."
+                smoke_max_turns = 3
             args = Namespace(model=model_id, mode="A2" if harness == "tianshu" else "A1", slug=f"smoke-{harness}",
                              dir=str(snapshot_path().parent / "smoke" / harness), skill=[], no_skill=True,
                              list_skills=False, dry_run=False, allow_dirty=True, allow_drift=True,
-                             prompt_file="", prompt_text="Reply with exactly OK and no other text.", cwd=os.getcwd(),
-                             reasoning_effort="", max_turns=1, resume="", json_schema="", timeout_seconds=60,
+                             prompt_file="", prompt_text=smoke_prompt, cwd=smoke_cwd,
+                             reasoning_effort="", max_turns=smoke_max_turns, resume="", json_schema="", timeout_seconds=60,
                              env=[], quiet=True, soft_timeout_ratio=0.8, thinking_stall_seconds=60,
                              thinking_stall_chunks=1000, log_bytes_limit=268435456)
             worktree_path: str | None = None
@@ -242,11 +309,23 @@ def doctor(check_drift: bool = False, smoke: bool = False, carrier: str = "", mo
             result = None
             try:
                 result, code = run(args)
-                result["status"]["smoke"] = True
-                worktree_path = result["status"].get("worktree_path")
+                status_obj = result["status"]
+                status_obj["smoke"] = True
+                worktree_path = status_obj.get("worktree_path")
                 from lib.runner import write_status
-                write_status(Path(result["status"]["status_path"]), result["status"], cfg.secrets)
-                smoke_results.append({"carrier": harness, "model_id": model_id, "ok": code == 0 and result["status"]["derived_state"] == "DONE_OK", "exit_code": code, "status_path": result["status"]["status_path"]})
+                write_status(Path(status_obj["status_path"]), status_obj, cfg.secrets)
+                smoke_ok = code == 0 and status_obj.get("derived_state") == "DONE_OK"
+                if harness == "tianshu":
+                    outcome = status_obj.get("outcome")
+                    completed_tools = int(outcome.get("completedTools") or 0) if isinstance(outcome, dict) else 0
+                    smoke_ok = (
+                        smoke_ok
+                        and not status_obj.get("permission_error")
+                        and isinstance(outcome, dict)
+                        and outcome.get("status") == "completed"
+                        and completed_tools >= 1
+                    )
+                smoke_results.append({"carrier": harness, "model_id": model_id, "ok": smoke_ok, "exit_code": code, "status_path": status_obj["status_path"]})
             finally:
                 cleaned = _cleanup_smoke_worktree(worktree_path, args.cwd)
                 if cleaned and result is not None:
@@ -257,6 +336,8 @@ def doctor(check_drift: bool = False, smoke: bool = False, carrier: str = "", mo
                 if worktree_path and Path(worktree_path).exists() and smoke_results:
                     smoke_results[-1]["ok"] = False
                     smoke_results[-1]["cleanup_error"] = "smoke worktree 清理失败"
+                if smoke_temp_dir is not None:
+                    smoke_temp_dir.cleanup()
         payload["smoke"] = smoke_results
         ok = ok and all(item["ok"] for item in smoke_results)
     return payload, 0 if ok else 5

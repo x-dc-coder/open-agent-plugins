@@ -91,7 +91,7 @@ def test_tianshu_b2_and_a2_build_spec_contract(tmp_path: Path) -> None:
     assert argv[0] == "tianshu"
     assert "--provider" in argv and argv[argv.index("--provider") + 1] == "ugw"
     assert "--model" in argv and argv[argv.index("--model") + 1] == "deepseek-flash"
-    assert "--profile" in argv and argv[argv.index("--profile") + 1] == "lean"
+    assert "--profile" in argv and argv[argv.index("--profile") + 1] == "subagent-headless"
     assert "--stream-json" in argv and "--result-details" in argv
     assert "--new" in argv and "-r" not in argv
     assert "--dangerously-skip-permissions" in argv
@@ -102,29 +102,46 @@ def test_tianshu_b2_and_a2_build_spec_contract(tmp_path: Path) -> None:
     assert spec_b2["env"]["RIVET_TRUST_PROJECT"] == "0"
     assert spec_b2["env"]["RIVET_NO_UPDATE_CHECK"] == "1"
     assert spec_b2["env"]["RIVET_COMPUTER_USE"] == "0"
+    assert spec_b2["env"]["RIVET_LEAN"] == "1"
+    assert spec_b2["env"]["RIVET_SANDBOX"] == "0"
+    assert spec_b2["env"]["RIVET_HOOKS_DISABLED"] == "dream-distill,skill-distill,anchor-break-scout"
     assert spec_b2["pre_commands"] and spec_b2["pre_commands"][0][:3] == ["git", "worktree", "add"]
     assert spec_b2["stdin_mode"] == "devnull"
+
+    spec_b2_defaults = driver.build_spec(_make_plan(tmp_path, mode="B2"))
+    assert spec_b2_defaults["env"]["RIVET_HEADLESS_MAX_TURNS"] == "100"
 
     spec_a2 = driver.build_spec(
         _make_plan(
             tmp_path,
             mode="A2",
             model="deepseek-flash",
-            extra_env={"RIVET_TELEMETRY_LITE": "1", "RIVET_LEAN": "1"},
+            extra_env={"RIVET_TELEMETRY_LITE": "1", "RIVET_LEAN": "0", "RIVET_SANDBOX": "1", "RIVET_HOOKS_DISABLED": ""},
         )
     )
     assert "--provider" not in spec_a2["argv"]
     assert spec_a2["argv"][spec_a2["argv"].index("--model") + 1] == "deepseek-flash"
-    assert "--profile" in spec_a2["argv"] and spec_a2["argv"][spec_a2["argv"].index("--profile") + 1] == "lean"
+    assert "--profile" in spec_a2["argv"] and spec_a2["argv"][spec_a2["argv"].index("--profile") + 1] == "subagent-headless"
     assert "--dangerously-skip-permissions" in spec_a2["argv"]
     assert spec_a2["env"]["RIVET_TELEMETRY_LITE"] == "1"
-    assert spec_a2["env"]["RIVET_LEAN"] == "1"
+    assert spec_a2["env"]["RIVET_LEAN"] == "0"
+    assert spec_a2["env"]["RIVET_SANDBOX"] == "1"
+    assert spec_a2["env"]["RIVET_HOOKS_DISABLED"] == ""
+    assert spec_a2["env"]["RIVET_HEADLESS_MAX_TURNS"] == "60"
     assert spec_a2["env"]["RIVET_NO_CROSS_SESSION"] == "1"
     assert spec_a2["pre_commands"] and spec_a2["pre_commands"][0][:3] == ["git", "worktree", "add"]
 
     spec_b1 = driver.build_spec(_make_plan(tmp_path, mode="B1"))
+    assert spec_b1["argv"][spec_b1["argv"].index("--profile") + 1] == "lean"
     assert "--dangerously-skip-permissions" not in spec_b1["argv"]
+    assert spec_b1["env"]["RIVET_HEADLESS_MAX_TURNS"] == "80"
     assert any("--dangerously-skip-permissions" in w for w in spec_b1["warnings"])
+
+    spec_resume_default = driver.build_spec(
+        _make_plan(tmp_path, mode="ResumeB", resume_session_id="sess-resume-default")
+    )
+    assert spec_resume_default["argv"][spec_resume_default["argv"].index("--profile") + 1] == "lean"
+    assert spec_resume_default["env"]["RIVET_HEADLESS_MAX_TURNS"] == "40"
 
     spec_resume = driver.build_spec(
         _make_plan(
@@ -290,6 +307,11 @@ def test_tianshu_extract_with_outcome_redaction_and_delta_fallback(tmp_path: Pat
 def test_doctor_validates_tianshu_node_version_gate(
     tmp_path: Path, monkeypatch, node_version: str, expect_ok: bool
 ) -> None:
+    rivet_home = tmp_path / "rivet-home"
+    profile_file = rivet_home / "profiles" / "subagent-headless.json"
+    profile_file.parent.mkdir(parents=True)
+    profile_file.write_text(json.dumps({"agent": {"approval": "dangerously-skip-permissions"}}), encoding="utf-8")
+    monkeypatch.setenv("RIVET_HOME", str(rivet_home))
     cfg = load_config(_tianshu_config(tmp_path))
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
     monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
@@ -453,12 +475,93 @@ def test_worktree_head_changed_and_rivet_dirty_observability(tmp_path: Path) -> 
     status = data["status"]
     assert status["worktree_head_changed"] is True
     assert status["worktree_rivet_dirty"] is True
+    assert status["worktree_rivet_cleaned"] is True
     assert any("HEAD" in w or "提交" in w for w in status.get("warnings", []))
     wt_path = Path(status["worktree_path"])
+    assert not (wt_path / ".rivet").exists()
     subprocess.run(["git", "worktree", "remove", "--force", str(wt_path)], cwd=repo, check=False, capture_output=True)
 
 
+@pytest.mark.parametrize(
+    "profile_content,expect_ok",
+    [
+        (None, False),
+        ("{bad json", False),
+        (json.dumps({"agent": {"approval": "ask"}}), False),
+        (json.dumps({"agent": {"approval": "dangerously-skip-permissions"}}), True),
+    ],
+)
+def test_doctor_validates_tianshu_headless_profile(
+    tmp_path: Path, monkeypatch, profile_content: str | None, expect_ok: bool
+) -> None:
+    rivet_home = tmp_path / "rivet-home"
+    if profile_content is not None:
+        profile_file = rivet_home / "profiles" / "subagent-headless.json"
+        profile_file.parent.mkdir(parents=True)
+        profile_file.write_text(profile_content, encoding="utf-8")
+    monkeypatch.setenv("RIVET_HOME", str(rivet_home))
+    cfg = load_config(_tianshu_config(tmp_path))
+    monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
+    fake_bin = tmp_path / "tianshu-dir"
+    fake_bin.mkdir()
+    tianshu_path = fake_bin / ("tianshu.cmd" if os.name == "nt" else "tianshu")
+    tianshu_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        doctor_module.shutil,
+        "which",
+        lambda name: str(tianshu_path) if name == "tianshu" else ("/fake/node" if name == "node" else None),
+    )
+    monkeypatch.setattr(
+        doctor_module.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="v24.24.0\n", stderr=""),
+    )
+    payload, code = doctor_module.doctor()
+    profile_checks = [item for item in payload["checks"] if "subagent-headless" in item["name"]]
+    assert len(profile_checks) == 1
+    assert profile_checks[0]["ok"] is expect_ok
+    assert (code == 0) is expect_ok
+    if not expect_ok:
+        assert "subagent-headless.json" in profile_checks[0]["detail"]
+
+
+def test_doctor_tianshu_smoke_enforces_tool_call_and_temp_repo(tmp_path: Path, monkeypatch) -> None:
+    from lib import runner as runner_module
+
+    rivet_home = tmp_path / "rivet-home"
+    profile_file = rivet_home / "profiles" / "subagent-headless.json"
+    profile_file.parent.mkdir(parents=True)
+    profile_file.write_text(json.dumps({"agent": {"approval": "dangerously-skip-permissions"}}), encoding="utf-8")
+    monkeypatch.setenv("RIVET_HOME", str(rivet_home))
+    cfg = load_config(_tianshu_config(tmp_path))
+    monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
+    monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})
+    monkeypatch.setattr(doctor_module, "resolve_binary", lambda carrier, which: str(tmp_path / "tianshu"))
+    monkeypatch.setattr(doctor_module, "_runtime_check", lambda *a, **k: {"name": "runtime:tianshu-ok", "ok": True})
+    status_path = tmp_path / "smoke-ts.status.json"
+    seen: list[dict] = []
+
+    def fake_run(args):
+        cwd = Path(args.cwd)
+        seen.append({"mode": args.mode, "max_turns": args.max_turns, "is_git": (cwd / ".git").exists(), "cwd": str(cwd)})
+        outcome = {"status": "completed", "completedTools": 0}
+        status = {"status_path": str(status_path), "derived_state": "DONE_OK", "permission_error": False, "outcome": outcome}
+        runner_module.write_status(status_path, status, [])
+        return {"status": status}, 0
+
+    monkeypatch.setattr(runner_module, "run", fake_run)
+    payload, code = doctor_module.doctor(smoke=True, carrier="tianshu")
+    assert seen and seen[0]["mode"] == "A2" and seen[0]["max_turns"] == 3 and seen[0]["is_git"] is True
+    assert code == 5 and payload["smoke"][0]["ok"] is False
+
+
 def test_doctor_tianshu_rivet_alias_and_sibling_node_resolution(tmp_path: Path, monkeypatch) -> None:
+    rivet_home = tmp_path / "rivet-home"
+    profile_file = rivet_home / "profiles" / "subagent-headless.json"
+    profile_file.parent.mkdir(parents=True)
+    profile_file.write_text(json.dumps({"agent": {"approval": "dangerously-skip-permissions"}}), encoding="utf-8")
+    monkeypatch.setenv("RIVET_HOME", str(rivet_home))
     cfg = load_config(_tianshu_config(tmp_path))
     monkeypatch.setattr(doctor_module, "load_config", lambda: cfg)
     monkeypatch.setattr(doctor_module, "resolve_models", lambda c, offline=False: {"models": [], "warnings": []})

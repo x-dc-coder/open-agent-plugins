@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
+### Added
+
+- 新增 `report` 只读汇总子命令与 `lib/report.py`：聚合执行载体（harness）、模型、思考档位、版本/漂移状态、终态、耗时/轮次、告警与 worktree 风险，输出一致的 `--json` 结构化摘要与简体中文 Markdown 汇报，支持 `--out` 原子落盘并兼容缺少新字段的旧版侧车（Closes #72）。
+- `run` 新增可选 `--task-summary` 参数，侧车新增向后兼容的可追溯字段 `reasoning_effort`、`primary_harness`、`fallback_used`、`task_summary`（落盘前脱敏并截断为 300 字符）与 `skills`；`audit-stop --dir` 追加只读 `terminal_count`（无任务时为 `null`）。
+- `doctor` 新增 `tianshu` 无头 profile 运行时检查（`rivet_headless_profile`）；`assets/harness-baselines.json` 新增 `benign_stderr_patterns` 过滤无害 stderr 告警；`lib/state.py` 新增 `malformed_lines` 畸形行计数。
+- `lib/redact.py` 新增递归 JSONL/对象脱敏入口 `redact_value` 与 `redact_jsonl_line`。
+
+### Changed
+
+- `StepDriver`（`PiLikeDriver`）隔离 worktree 模式改为注入 `STEP_PERMISSION_PRESET="full-access"` 且不再传 `--approval-mode auto`；调整默认 `max_turns` 与 `tianshu` 默认精简/沙箱环境变量；`config.example.toml` 更新科研专项模型超时建议值。
+- `guard.py` 的 `SessionStart` 漂移检测传入 `load_baselines()`；`extract.py` 复用 `lib/fs.py` 的 `atomic_write_text`。
+- 重组回归测试至按主题划分的测试文件，移除旧版 `test_issue70_regressions.py`，并新增 `tests/test_report.py`。
+
 ## [0.5.1] - 2027-01-02
 
 ### Fixed

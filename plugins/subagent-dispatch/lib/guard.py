@@ -145,12 +145,13 @@ def _session_start() -> dict[str, Any]:
     if os.environ.get("SUBAGENT_DISPATCH_SKIP_DRIFT_CHECK") == "1":
         return decision("allow")
     try:
+        from lib.baselines import load_baselines
         from lib.versions import detect_snapshot_drift, read_snapshot, snapshot_path
         try:
             snapshot = read_snapshot(snapshot_path())
         except (OSError, ValueError):
             return decision("allow")
-        findings = detect_snapshot_drift(snapshot, {})
+        findings = detect_snapshot_drift(snapshot, load_baselines())
         if not findings:
             return decision("allow")
         summary = ", ".join(f"{item['carrier']}={item['reason']}" for item in findings[:8])

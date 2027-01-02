@@ -10,7 +10,7 @@ from lib.baselines import carrier_ids, load_baselines
 from lib.config import ConfigError, load_config
 from lib.drivers import ExecutionPlan, get_driver
 from lib.redact import redact_text
-from lib.skills import atomic_write_text
+from lib.fs import atomic_write_text
 
 
 class ExtractError(RuntimeError):

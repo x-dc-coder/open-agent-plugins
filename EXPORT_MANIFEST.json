@@ -9,7 +9,7 @@
     },
     {
       "path": ".claude-plugin/marketplace.json",
-      "sha256": "38c9469f1f29baf200aed077047d02b9c4f20d06d64ed256a07193d7da2687a7",
+      "sha256": "6405c45a96c74270dd11dcf61527d763da36a10d3c31b42ec1922832213a49e1",
       "size": 1839
     },
     {
@@ -734,13 +734,13 @@
     },
     {
       "path": "plugins/subagent-dispatch/.claude-plugin/plugin.json",
-      "sha256": "5d77a4315e15412b25aa53359fe53473683decdd3b373fc3207c1530edd3d8e5",
+      "sha256": "316f1d5c790e465b597eebefdfc8d440b25c319f1c1f2ba85d85c5a7d0f8a218",
       "size": 733
     },
     {
       "path": "plugins/subagent-dispatch/CHANGELOG.md",
-      "sha256": "c63a1e3e393db2a3fd264cbc91ca40ceaa8eb9d0797d255cc76e59b08387d128",
-      "size": 7301
+      "sha256": "0822367fcd256df21d456f4a0cc02ed5995ff907347a0995d2a0a7297554bd68",
+      "size": 8901
     },
     {
       "path": "plugins/subagent-dispatch/LICENSE",
@@ -749,7 +749,7 @@
     },
     {
       "path": "plugins/subagent-dispatch/README.md",
-      "sha256": "08d0a884238ee8ace0ae2d630cc71af449e44a80891066f0ad9d8ebda6c25f76",
+      "sha256": "7f782a873860bb7dd6affc86fa58566e21bf43ec343c49e5517ce0c25e7a07ef",
       "size": 2853
     },
     {
@@ -759,13 +759,13 @@
     },
     {
       "path": "plugins/subagent-dispatch/assets/config.example.toml",
-      "sha256": "8f9a8e3b0a56bc79b1cececfbebf00e8309e6bc2bce87fe6738421d368d2658f",
+      "sha256": "a52cc6e277f76c5ee38120a7721ff8ec7ed9ecef703a2ec7e5070d3a967dc867",
       "size": 4686
     },
     {
       "path": "plugins/subagent-dispatch/assets/harness-baselines.json",
-      "sha256": "4282ab42152df836be4de5c9574a6f7c556a2ed3d04f0193595df05479e1ade9",
-      "size": 3384
+      "sha256": "e3e5d6783d9c6d4b4ac133bac5c3b93c416179cb19860f33dfaef938d6a217c6",
+      "size": 3759
     },
     {
       "path": "plugins/subagent-dispatch/hooks.json",
@@ -829,8 +829,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/cli.py",
-      "sha256": "83f398bcaebf6695d3f4f54f092f08a9ff77372a5e07a52d18102617ef30c571",
-      "size": 18404
+      "sha256": "2c6d2431e8d24ce3ba6630745761339f17373e6d0a5578c1233e5f8c5d7a7c50",
+      "size": 20079
     },
     {
       "path": "plugins/subagent-dispatch/lib/config.py",
@@ -839,18 +839,18 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/doctor.py",
-      "sha256": "1fa187276f56c472e3abab8e2722c759a0961622ec5611cbda4b7f479af09a5f",
-      "size": 14347
+      "sha256": "23775abff37c78acb9589afafd939948d069ed20ad68835df96e88d4d40561fb",
+      "size": 18726
     },
     {
       "path": "plugins/subagent-dispatch/lib/drivers.py",
-      "sha256": "bce26ca43af238da3d319b71915ab9147947c407ee3d4a18a8c230956d8c5191",
-      "size": 40186
+      "sha256": "5490a0df8c84d4789f9f3512549f15ec951852e993417922699e3218fca8dc97",
+      "size": 40952
     },
     {
       "path": "plugins/subagent-dispatch/lib/extract.py",
-      "sha256": "2f55adf34d683acab671e0abfd7e8a9f0ab900d43e510482c821b17097c7c01c",
-      "size": 7659
+      "sha256": "1f4bb37885d16707f884066c075afb1bb7aa6b97dc7288d9d8288680909db33b",
+      "size": 7655
     },
     {
       "path": "plugins/subagent-dispatch/lib/fs.py",
@@ -859,8 +859,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/guard.py",
-      "sha256": "c3dbf446c3374ae835f0b87665664332e412b51435dc3474b71d4153be780243",
-      "size": 8381
+      "sha256": "5a247a4c2cb9a4cb77c2b2795ef69dfa648a4fc977bb180f9b9bc7e33bcf454a",
+      "size": 8444
     },
     {
       "path": "plugins/subagent-dispatch/lib/handoff.py",
@@ -869,8 +869,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/monitor.py",
-      "sha256": "36247236676e95ec343c26e9d556e0beedc98c694d401c4bd83cbf8bd1db07f9",
-      "size": 22220
+      "sha256": "a47db968b01e94eaf384e74ad3baf86c8fc96d95c179448bb83a251c3d679216",
+      "size": 22648
     },
     {
       "path": "plugins/subagent-dispatch/lib/profiles.py",
@@ -879,8 +879,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/redact.py",
-      "sha256": "a3771d9fc5bfb536ae82a1287709d0172d0bc429a611d2c39aee49df0a150533",
-      "size": 980
+      "sha256": "a26ccb0c30139922fedf7d82dc68561779a35904d7011892d0cebd920b2b4b28",
+      "size": 4225
     },
     {
       "path": "plugins/subagent-dispatch/lib/registry.py",
@@ -888,9 +888,14 @@
       "size": 1182
     },
     {
+      "path": "plugins/subagent-dispatch/lib/report.py",
+      "sha256": "2bd86ec15f8aa997e5f103ca0b698a06f6284455a396498dd726d4b23119435f",
+      "size": 12054
+    },
+    {
       "path": "plugins/subagent-dispatch/lib/runner.py",
-      "sha256": "fc9c2a2914ab2854326231de9bccea3ddde9b6846d00e1ea73e06af40d112c78",
-      "size": 36851
+      "sha256": "b6594294d9a14fb5ff33171c50ede64bf31879aed95a807b9b6e776dcc65ec57",
+      "size": 38819
     },
     {
       "path": "plugins/subagent-dispatch/lib/skills.py",
@@ -899,8 +904,8 @@
     },
     {
       "path": "plugins/subagent-dispatch/lib/state.py",
-      "sha256": "4d87cf45ba642e48cfa77f62776896e2d5f99ea20fa6e72183fa45b406de3869",
-      "size": 6049
+      "sha256": "2f178c5754ce21ddb185bcf0b9608b0170306f821dc5f8aa8e45f454cc4364c9",
+      "size": 6351
     },
     {
       "path": "plugins/subagent-dispatch/lib/versions.py",
@@ -909,28 +914,28 @@
     },
     {
       "path": "plugins/subagent-dispatch/manifest.json",
-      "sha256": "6f64b4524087274a5b53dd98abfbf2672c43460232474539f981b4f771e552f5",
+      "sha256": "583cf4742bd8d2beec4dda064c83625eb1b263600baa4f70823233ff2175d8ab",
       "size": 677
     },
     {
       "path": "plugins/subagent-dispatch/plugin.json",
-      "sha256": "6974cc1d1fdd26c77b4a43a8ef426df320c5dbfb364d360d706970126a2cd53e",
+      "sha256": "2bf387a212663747b35566606554655a2c6d84f09c20982a820e573ade879f73",
       "size": 738
     },
     {
       "path": "plugins/subagent-dispatch/pyproject.toml",
-      "sha256": "709b518508cf3070bb01d167bb03150a13572afb0c239670433bcc3add413c07",
+      "sha256": "3e033912aa1c6ca8b8a2ee033b9d1390e30835d1dcd0b0d0762b52a252c51e9c",
       "size": 413
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/SKILL.md",
-      "sha256": "ffcc6b3554ed95d51ba0fad1d3d14435feb7caa5a3c2ed63e04d42bd880bd6ef",
-      "size": 16191
+      "sha256": "2fd472d3f97f3e1437219be147d2c981ed329f0fd65e77185605b90a78b7c58f",
+      "size": 17725
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/cli-contract.md",
-      "sha256": "e29a069ac683a7b65d2ca082f770875997c83e51e706fca81d720ade9db4ace0",
-      "size": 20053
+      "sha256": "8223acc734567be852bf0a3a332861a3acddaac70c678351079c57082bafe971",
+      "size": 23970
     },
     {
       "path": "plugins/subagent-dispatch/skills/subagent-dispatch/references/handoff-schemas.md",
@@ -954,23 +959,23 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_config_profiles.py",
-      "sha256": "e8e7a399b690b7f3b0bcae768a79ce7f683c2eeaae5d49421d8b53f7b9038a4c",
-      "size": 9233
+      "sha256": "e99ab97b9b3825e7885a36b365b89c7e70a11fc8403cf82326cc9e135ca503b0",
+      "size": 12516
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_drift_management.py",
-      "sha256": "0843af4799392346e5357236a210bb97d916cb3e7710a0a3fa473ed1ea7aeeec",
-      "size": 5500
+      "sha256": "c528c3e148d4e8374ac23c62a5fc84116eebf1407749d7f9e9888cf6bba57fd6",
+      "size": 13913
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_drivers.py",
-      "sha256": "c62da579c8eeafb301c804196130abc0953f5843cb79711e3c23bbb56d29876e",
-      "size": 18639
+      "sha256": "e2400c1f4de74a1c1bc6712585a0165669c2d5789a09d0911ddaa34dce8c2437",
+      "size": 19759
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_guard_stdlib.py",
-      "sha256": "c6185950ffe229c0b76e726f6f603b519c1950af43b9226d3afe33affd6cef69",
-      "size": 12364
+      "sha256": "0b84e5b2bff96ad8d0fe9211fcca16abc21991b77ab7bf476a5d67a8ffcf4f4d",
+      "size": 13921
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_handoff_schemas.py",
@@ -983,9 +988,9 @@
       "size": 7820
     },
     {
-      "path": "plugins/subagent-dispatch/tests/test_issue70_regressions.py",
-      "sha256": "1e04f48c46f3fe9005b56159670d1333db047cb81e1c447fe1d9bd4fd07e3fd5",
-      "size": 9402
+      "path": "plugins/subagent-dispatch/tests/test_report.py",
+      "sha256": "b7fef8c329805b6c3c067d63f63c793c6cf46ec847fc9af96f1f73a5c3dff78a",
+      "size": 14882
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_review_regressions.py",
@@ -1009,13 +1014,13 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_state_machine.py",
-      "sha256": "4fd9dfe2e5e22da66191de9f4812cffdb7d8ffcd0d0fb558843d63d6edc8dd05",
-      "size": 5564
+      "sha256": "6ac73fb084eff32ddeb2a87f28bf454d364d15bfd26af1aac57aca1583d03c99",
+      "size": 6301
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_tianshu_driver.py",
-      "sha256": "ff5f0fc347b575bf34e36a45f1ccafe0a686e10e00c8e9778e42d79e09e1aea2",
-      "size": 25159
+      "sha256": "04a06f7971222271bf46323f4ec70a4d02060033132ad1a2331344c755da96d3",
+      "size": 30581
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_versions.py",
@@ -1024,12 +1029,12 @@
     },
     {
       "path": "plugins/subagent-dispatch/tests/test_wait_monitor.py",
-      "sha256": "6237af8b2b780fcd4d1bff2a63d5e9a48e3081d0ac5a2538318651249605f94b",
-      "size": 13413
+      "sha256": "a380b3a1ee7a676867c0a011549a23a6e1b03449bb270cffad3ee2e86f4c87b6",
+      "size": 14244
     },
     {
       "path": "plugins/subagent-dispatch/uv.lock",
-      "sha256": "e08d6db6ad2f0e42a11172c618dee06a46c55dcc822a1f738fcc74006068d31a",
+      "sha256": "1d63ad8c3957d82cda4b28e3776ac66180819da54339f66e655d7e77749af43e",
       "size": 4659
     }
   ]

@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python >= 3.11 standard library Core CLI; external grok, claude, step, or tianshu CLI on PATH for the selected model (tianshu-harness requires Node.js ^24.22.1 || ^26.12.1). No PowerShell runtime required.
 metadata:
   plugin: subagent-dispatch
-  version: "0.5.1"
+  version: "0.6.0"
   requires-bins: "grok"
   related-skills: ""
 ---
@@ -22,7 +22,7 @@ metadata:
 4. 远端未绑定模型只能作为候选，不能直接派发。远端缺失或空能力字段回退到本地配置；离线查询显式使用 `--offline`。
 5. 尽量不手动收紧默认宽松超时：未传 `--timeout-seconds` 时沿用模型配置 `timeout_sec`（缺省 1800s）。Loop Transformer 类模型（如 `glm-5.4`）可能长时间只输出 thinking；优先依靠默认 `--soft-timeout-ratio 0.8` 的两段式超时观测长耗时（达 80% 软阈值仅写侧车 `soft_timeout_warned` / `soft_timeout_at`、向 stderr 输出 `SOFT_TIMEOUT` 告警并供 `wait` 提示，不终止进程；到硬上限才终止进程树并退出 4），必要时才用 `--thinking-stall-seconds` 限制连续 thinking 时长，避免仅依赖模型轮数上限。
 6. 诚实约束：`grok`、`claude`、`step`、`tianshu` 四个载体当前均不支持运行中实时注入指令，软阈值只做观测量与告警，不会向子代理注入收尾指令；驱动基类仅预留 `supports_live_request = False` 与 `request_wrap_up()` 扩展点。
-7. `tianshu` 载体边界与技能策略：`tianshu-harness`（`tianshu` / `rivet` CLI）要求 `Node.js ^24.22.1 || ^26.12.1`；其官方验收主要覆盖 macOS/Linux ARM64，Windows 原生无轻量内核文件系统沙箱。驱动默认附加 `--profile lean` 并注入 `RIVET_TELEMETRY_LITE=0`、`RIVET_FRAME_TELEMETRY=0`、`RIVET_NO_CROSS_SESSION=1`、`RIVET_TRUST_PROJECT=0`、`RIVET_NO_UPDATE_CHECK=1`、`RIVET_COMPUTER_USE=0` 抑制后台副作用。`tianshu` 无头模式缺少强制只读工具隔离参数，对 `A1` / `ResumeA1` 显式抛出 `UnsafeModeError`（请改用隔离 worktree 模式 `A2` 或 `--harness grok` 等支持硬只读的载体）；`A2` 与 `B2` 在独立隔离 worktree 内均透传 `--dangerously-skip-permissions`，`B1` / `ResumeB` 保留审批受阻（`blocked`）拦截语义。`tianshu` 不加载 Claude Code 插件且不原地扫描 `.claude/skills/`，统一沿用本插件 `.work/<slug>.merged.prompt.md` 正文拼装并通过短引导语传递给 `-p`。
+7. `tianshu` 载体边界与技能策略：`tianshu-harness`（`tianshu` / `rivet` CLI）要求 `Node.js ^24.22.1 || ^26.12.1`；其官方验收主要覆盖 macOS/Linux ARM64，Windows 原生无轻量内核文件系统沙箱。`A2` / `B2` 隔离 worktree 模式默认附加 `--profile subagent-headless` 并透传 `--dangerously-skip-permissions`（`doctor` 只读校验 `<RIVET_HOME>/profiles/subagent-headless.json`）；`B1` / `ResumeB` 保持 `--profile lean` 并保留审批受阻（`blocked`）拦截语义。默认通过 `setdefault` 注入 `RIVET_TELEMETRY_LITE=0`、`RIVET_FRAME_TELEMETRY=0`、`RIVET_NO_CROSS_SESSION=1`、`RIVET_TRUST_PROJECT=0`、`RIVET_NO_UPDATE_CHECK=1`、`RIVET_COMPUTER_USE=0`、`RIVET_LEAN=1`、`RIVET_SANDBOX=0`、`RIVET_HOOKS_DISABLED=dream-distill,skill-distill,anchor-break-scout` 抑制后台副作用。`tianshu` 无头模式缺少强制只读工具隔离参数，对 `A1` / `ResumeA1` 显式抛出 `UnsafeModeError`（请改用隔离 worktree 模式 `A2` 或 `--harness grok` 等支持硬只读的载体）。`tianshu` 不加载 Claude Code 插件且不原地扫描 `.claude/skills/`，统一沿用本插件 `.work/<slug>.merged.prompt.md` 正文拼装并通过短引导语传递给 `-p`。
 8. 兜底载体覆写：模型在本地配置声明 `fallback_harness`（及可选 `fallback_carrier_model`）后，可通过 `run --harness <h>` / `plan --harness <h>` 显式切换至兜底载体（并自动加载对应 `[harnesses.<h>.env]`），未登记载体将报错（退出码 2）。
 
 ### 载体角色定位与统一任务类型路由
@@ -31,14 +31,14 @@ metadata:
   - **能力标签（9 项，模型固有能力）**：`coding`、`review`、`arch`、`debug`、`theory`、`math`、`research`、`long-context`、`fast`。
   - **任务类型（13 项，场景与档位路由）**：`bugfix`、`reproduction`、`triage`、`scout`、`analysis`、`deep-review`、`formal-spec`、`proof`、`writing-zh`、`writing-en`、`data-analysis`、`retrospective`、`quick-check`。
 - **四载体协同定位**：
-  - `step`：主力工程实现（`coding` / `reproduction`）与 `xhigh`/`max` 长上下文深度审查/分析（`long-context` / `deep-review` / `analysis`）。
+  - `step`：主力工程实现（`coding` / `reproduction`）与 `xhigh`/`max` 长上下文深度审查/分析（`long-context` / `deep-review` / `analysis`）。`A2` / `B2` 隔离 worktree 模式不传 `--approval-mode auto`（避免覆盖预设），改为默认注入 `STEP_PERMISSION_PRESET=full-access`；`B1` / `ResumeB` 原地修改保持 `--approval-mode auto` 且不默认注入 `full-access`。
   - `claude`：`glm-5.4` 承担理论、数学、形式化规范与架构首席审阅（`theory` / `math` / `formal-spec` / `arch`）；`glm-5.3-flash` 承担快速分诊、中文速写与 Verifier Quick-Check Gate（`fast` / `triage` / `scout` / `quick-check` / `writing-zh`）。
-  - `tianshu`：DeepSeek CVM 深度协作者，覆盖 `A2` 可验证交叉审查与深度分析、`B2` 深度调试与缺陷修复、`ResumeB` 缓存续跑；非原生 worktree 结束后由 Runner 记录 `worktree_head_changed` 与 `worktree_rivet_dirty`。
+  - `tianshu`：DeepSeek CVM 深度协作者，覆盖 `A2` 可验证交叉审查与深度分析、`B2` 深度调试与缺陷修复、`ResumeB` 缓存续跑；非原生 worktree 结束后由 Runner 记录 `worktree_head_changed`、`worktree_rivet_dirty` 与 `worktree_rivet_cleaned`（运行期新建且未跟踪的 `.rivet/` 自动清理）。
   - `grok`：全特性兜底底座，支持 `--harness grok` 覆写补位 `A1` 硬只读、`--json-schema`、硬 `--max-turns` 与会话续跑，同时承载 `Sage-S2.1-Flash` 与 `Atria-Dawn` 等科研及专项审查模型。
 - **科研模型与日常工程边界**：
   - `Sage-S2.1-Flash` 与 `Atria-Dawn` 在科研场景具有独特核心优势，科研定位保持不变：`Sage-S2.1-Flash` 负责科研数据分析、实验复盘、学术/中文写作（`research` / `data-analysis` / `retrospective` / `writing-zh`）；`Atria-Dawn` 负责科研深度推理、数学与理论分析（`research` / `theory` / `math` / `proof`）。
-  - `Sage-S2.1-Flash`（`grok`）日常工程扩展定位：依托 ~73 TPS 高吞吐、高前缀缓存命中以及原生 `A1` 硬只读与 `--json-schema` 能力，**可与其他模型并行**参与日常工程的 `A1` 硬只读交叉审查与技术调研，补齐 `tianshu` 缺乏 `A1` 硬只读的缺口。推理档位须强制固定为 `high`（或轻量 `low`），**严禁使用 `effort="medium"`（会触发上游 HTTP 400）**；不替代 `glm-5.3-flash` 的 Verifier Quick-Check Gate，也不替代 `step-5`/`tianshu` 的 B 模式主力编码。
-  - `Atria-Dawn`（`grok`）日常工程扩展定位：可承担低频高价值的 **L3 核心契约/安全边界红队深审与疑难攻关**。但因吞吐低且无前缀缓存，**不适合与其他模型并行审查（会拖慢整组并发屏障），仅适合独自异步单跑**；派发监控时建议设置 `--stall-seconds 360` 且保持 `timeout_sec >= 1800`，不挂日常 `review`/`coding` 常规标签。
+  - `Sage-S2.1-Flash`（`grok`）日常工程扩展定位：依托 ~73 TPS 高吞吐、高前缀缓存命中以及原生 `A1` 硬只读与 `--json-schema` 能力，**可与其他模型并行**参与日常工程的 `A1` 硬只读交叉审查与技术调研，补齐 `tianshu` 缺乏 `A1` 硬只读的缺口。推理档位须强制固定为 `high`（或轻量 `low`），**严禁使用 `effort="medium"`（会触发上游 HTTP 400）**；模板默认 `timeout_sec = 2400`，不替代 `glm-5.3-flash` 的 Verifier Quick-Check Gate，也不替代 `step-5`/`tianshu` 的 B 模式主力编码。
+  - `Atria-Dawn`（`grok`）日常工程扩展定位：可承担低频高价值的 **L3 核心契约/安全边界红队深审与疑难攻关**。但因吞吐低且无前缀缓存，**不适合与其他模型并行审查（会拖慢整组并发屏障），仅适合独自异步单跑**；派发监控时建议设置 `--stall-seconds 360`、模板默认 `timeout_sec = 3600`，长任务配合 `wait --max-wait-seconds`（如 `3600`），不挂日常 `review`/`coding` 常规标签。
   - 日常工程异构交叉审查以 `glm-5.4` + `step-5@xhigh/max` + `tianshu/deepseek-flash@A2` 为核心组合，需要并行 `A1` 硬只读交叉审查或结构化 `--json-schema` 输出时可按需叠加 `Sage-S2.1-Flash@high`。
 - **给 `tianshu` 写 Prompt 的约定**：必须附带可复现验证命令与预期输出；明确禁止执行 `git commit`（Runner 会在侧车标记 `worktree_head_changed` 并告警）；明确禁止在会话内部自行派发 worker。
 
@@ -91,6 +91,8 @@ python -S <PLUGIN_ROOT>/lib/cli.py run --model <model-id> --mode B2 `
 
 `run` 自动落盘 `<cwd>/skills-output/subagent-dispatch/subagent-dispatch/<YYYYMMDD-HHMMSS>/`，预写 `STARTING` 侧车并实时刷新。超时终止进程树；退出码 `0` 仅表示 `DONE_OK`。`--dry-run` 完成配置、技能与规格校验后直接返回，不创建 worktree、不写状态、不启动子进程。
 
+派发时用 `--task-summary "<该子任务承担的简短描述>"` 记录协作分工；该字段落盘前脱敏并截断为 300 字符，供派发完成后的汇总汇报使用，不替代完整 prompt。
+
 ## 4. 监控与提取
 
 主会话启动长任务后交给 `watcher` 监控；watcher 使用一次性定时器，仅调用确定性 CLI，异常时唤醒主会话，全部终态后停止调度并由主会话清理。
@@ -102,6 +104,15 @@ python -S <PLUGIN_ROOT>/lib/cli.py extract --dir <run-dir> --slug <slug> --json
 ```
 
 `wait` 返回 `ALL_TERMINAL`（0）、`PARTIAL_ANOMALY`（3）或 `TIMEOUT`（4）。活跃状态为 `STARTING`、`RUNNING`、`STALLED`、`THINKING_RUNAWAY`；`DONE_OK` 之外均需处理。`SOFT_TIMEOUT` 为高水位告警：活跃任务携带时 `wait` 返回 `PARTIAL_ANOMALY`，已终态 `DONE_OK` 仍返回 `ALL_TERMINAL`（0）并在 `alerts` 中保留 `SOFT_TIMEOUT` 证据。无 result 时 extract 可回退最后 assistant 文本并标 `INCOMPLETE_ASSISTANT_FALLBACK`，该结果不能作为完成凭据。B2 合并与 worktree 清理由主会话执行。
+
+派发完成后必须运行只读汇总命令，并向用户汇报实际执行载体、模型与思考档位、版本/漂移、终态、耗时/轮次、告警，以及各子代理协作主会话完成的任务和验收状态：
+
+```powershell
+python -S <PLUGIN_ROOT>/lib/cli.py report --dir <run-dir> --out <run-dir>/report.md
+python -S <PLUGIN_ROOT>/lib/cli.py report --dir <run-dir> --json
+```
+
+`report` 自动发现目录内所有侧车，复用监控侧事实源；不得把 `DONE_UNVERIFIED`、`DONE_ERR`、`ABORTED_NO_RESULT` 或带回退提取的结果表述为已完成验收。汇报中的 harness 指外部执行载体，与 Hook 宿主适配器独立。
 
 ## 5. 分级验收与红蓝对抗
 

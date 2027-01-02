@@ -111,6 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--allow-drift", action="store_true", help="显式放行载体漂移")
     run.add_argument("--prompt-file", default="")
     run.add_argument("--prompt-text", default="")
+    run.add_argument("--task-summary", default="", help="该子任务协作主会话承担的简短描述；落盘前脱敏并截断为 300 字符")
     run.add_argument("--cwd", default="")
     run.add_argument("--reasoning-effort", default="")
     run.add_argument("--max-turns", type=int)
@@ -154,6 +155,15 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--names", required=True)
     status.add_argument("--stall-seconds", type=_positive, default=180)
     _thinking_arguments(status)
+
+    report = subparsers.add_parser("report", help="只读汇总派发载体、模型与协作任务汇报")
+    _common(report)
+    report.add_argument("--dir", required=True)
+    report.add_argument("--names", help="逗号分隔任务名；省略时自动发现目录内所有侧车")
+    report.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    report.add_argument("--out", help="原子写入汇报（--format json 或 --json 时写 JSON，否则写 Markdown；禁止写入 *.jsonl.status.json）")
+    report.add_argument("--stall-seconds", type=_positive, default=180)
+    _thinking_arguments(report)
 
     wait = subparsers.add_parser("wait", help="并发等待所有任务终态")
     _common(wait)
@@ -264,6 +274,29 @@ def _status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     return {"tasks": rows, "remaining_active": [row["name"] for row in rows if not row["terminal"]]}, 0
 
 
+def _report(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from lib.fs import atomic_write_text
+    from lib.report import build_report, render_markdown
+    payload = build_report(
+        args.dir, args.names, stall_seconds=args.stall_seconds,
+        thinking_stall_seconds=args.thinking_stall_seconds,
+        thinking_stall_chunks=args.thinking_stall_chunks,
+        log_bytes_limit=args.log_bytes_limit,
+    )
+    markdown = render_markdown(payload)
+    if args.out:
+        target = Path(args.out)
+        if target.name.lower().endswith(".jsonl.status.json"):
+            raise CliError("--out 不得写入 *.jsonl.status.json 侧车文件")
+        if args.format == "json" or args.json:
+            output = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        else:
+            output = markdown
+        destination = atomic_write_text(target, output)
+        payload["out_path"] = str(destination)
+    return {**payload, "markdown": markdown}, 0
+
+
 def _wait(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     from lib.monitor import wait_for_tasks
     if args.tail_lines < 0:
@@ -294,7 +327,8 @@ def _audit(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             }
             for row in rows if row["state"] in ACTIVE_STATES
         ]
-        return {"audited": bool(names), "active_tasks": active}, 0
+        return {"audited": bool(names), "active_tasks": active,
+                "terminal_count": sum(row["terminal"] for row in rows) if names else None}, 0
     audit = audit_stop({})
     active: list[dict[str, Any]] = []
     for finding in audit["active_tasks"]:
@@ -356,10 +390,12 @@ def main(argv: list[str] | None = None) -> int:
         args = build_parser().parse_args(arguments)
         handlers = {"validate-handoff": _handoff, "models": _models, "doctor": _doctor, "run": _run,
                     "extract": _extract, "plan": _plan, "status": _status, "wait": _wait,
-                    "audit-stop": _audit, "normalize-stream": _normalize_stream, "guard": _guard}
+                    "report": _report, "audit-stop": _audit, "normalize-stream": _normalize_stream, "guard": _guard}
         payload, code = handlers[args.command](args)
         if args.command == "guard":
             print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        elif args.command == "report" and not args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2) if args.format == "json" else payload["markdown"])
         elif args.json:
             print(json.dumps({"status": "ok" if code == 0 else "error", "data": payload} if code == 0 else
                               {"status": "error", "error": {"code": "EXECUTION_FAILED", "message": f"命令失败，退出码 {code}", "details": payload}}, ensure_ascii=False, separators=(",", ":")))

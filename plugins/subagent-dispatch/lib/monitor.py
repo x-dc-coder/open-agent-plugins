@@ -234,15 +234,23 @@ def parse_stderr_terminal(
         if compact:
             return False, compact[:300]
 
-    error_lines = [line for line in non_empty if _STDERR_ERROR_LINE.search(line)]
     if carrier:
         from lib.baselines import load_baselines
-        patterns = load_baselines()["carriers"].get(carrier, {}).get("stderr_patterns", [])
+        carrier_cfg = load_baselines()["carriers"].get(carrier, {})
+        benign_patterns = carrier_cfg.get("benign_stderr_patterns", [])
+        if benign_patterns:
+            non_empty = [line for line in non_empty if not any(re.search(pattern, line) for pattern in benign_patterns)]
+            if not non_empty:
+                return False, None
+        patterns = carrier_cfg.get("stderr_patterns", [])
         matched = [line for line in non_empty if any(re.search(pattern, line) for pattern in patterns)]
         if any("max" in pattern.lower() and re.search(pattern, masked_text) for pattern in patterns):
             return True, "Error: max turns reached"
+        error_lines = [line for line in non_empty if _STDERR_ERROR_LINE.search(line)]
         if matched and not error_lines:
             error_lines = matched
+    else:
+        error_lines = [line for line in non_empty if _STDERR_ERROR_LINE.search(line)]
     selected = error_lines[-3:] if error_lines else non_empty[-3:]
     summary = " ".join(" | ".join(selected).split())
     summary = redact_text(summary, extra_secrets)[:300]
